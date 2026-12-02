@@ -13,9 +13,10 @@ matches composed scalars in patterns and names; defaults remain exact.
 
 Requires Zig 0.17.0. Fetch with `zig fetch --save
 git+https://github.com/pedronaugusto/sweep`, then obtain the `sweep` module through
-`b.dependency` and add it to your executable's imports. sweep depends on the
-std-only aegis safety library
-at runtime. Its matching and capture APIs build for every target,
+`b.dependency` and add it to your executable's imports. sweep depends at runtime
+on [aegis](https://github.com/pedronaugusto/aegis), the std-only safety library, and
+[xenoglyph](https://github.com/pedronaugusto/xenoglyph), whose Unicode normalization
+its Unicode case and form rules read. Its matching and capture APIs build for every target,
 wasm32-freestanding included. Optional filesystem expansion uses `std.Io`.
 There is one module, `sweep`, with two namespaces: `sweep.glob` (pure matching
 and Unicode transforms) and `sweep.walk` (filesystem expansion); the common
@@ -293,6 +294,8 @@ a caller-supplied `std.Io`.
 ## Built with
 
 - [Zig](https://ziglang.org) 0.17.0 and its standard library; nothing is linked.
+- [aegis](https://github.com/pedronaugusto/aegis) (checked integers, owned handles, assertions) and
+  [xenoglyph](https://github.com/pedronaugusto/xenoglyph) (Unicode normalization) at runtime.
 - [bay](https://github.com/pedronaugusto/bay) runs sweep's development. [preflight](https://github.com/pedronaugusto/preflight) (the source checks, the tests and CI) and [shakedown](https://github.com/pedronaugusto/shakedown) (the test doubles) are dev dependencies through bay, which a project that depends on sweep never sees.
 
 ## Testing
@@ -313,10 +316,10 @@ that make backtracking exponential, at 4096 units. Every
 allocation failure in building is survived without a leak, queries are counted to
 allocate nothing, and eight threads share one set. The properties run on seeded
 inputs in every `bay test`, and under `bay test --fuzz` they search
-further. The release tier runs the hardened profile: `bay hardened` (the suite
-with safety on and `std.testing.allocator` on shakedown's quarantine),
-`bay hardened-fuzz` (the properties under Zig's fuzzer) and, on x86_64 or
-aarch64 Linux, `bay hardened-tsan` (the suite under ThreadSanitizer).
+further. The release tier runs `bay hardened` (the suite with safety on and
+`std.testing.allocator` on shakedown's quarantine); the nightly tier runs
+`bay hardened-fuzz` (the properties under Zig's fuzzer) and, on x86_64 Linux,
+`bay hardened-tsan` (the suite under ThreadSanitizer).
 
 `bay bench` times sweep's own workloads in ReleaseFast: single patterns one-shot
 and compiled over a synthetic tree, compile times, set queries at 100 to 10,000 entries,

@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- The walk's directory handles are owned by aegis's `own.Dir`, the family's one owner of an open directory, where
+  sweep declared an owner of its own over them. Nothing sweep exports changed.
+- Development on preflight e793930, and the workflow generated for its ci, release and nightly tiers.
+
 ## [0.4.2] - 2026-11-30
 
 ### Changed
