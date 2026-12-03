@@ -9,7 +9,7 @@ const Kind = @import("../set.zig").Kind;
 const gpa = std.testing.allocator;
 
 fn write(io: std.Io, dir: std.Io.Dir, path: []const u8, data: []const u8) !void {
-    if (std.fs.path.dirname(path)) |parent| try dir.createDirPath(io, parent);
+    if (std.Io.Dir.path.dirname(path)) |parent| try dir.createDirPath(io, parent);
     try dir.writeFile(io, .{ .sub_path = path, .data = data });
 }
 

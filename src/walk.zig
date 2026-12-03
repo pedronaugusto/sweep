@@ -210,7 +210,7 @@ pub const Walk = struct {
         var canonical: ?[]u8 = null;
         errdefer if (!held) if (canonical) |name| w.gpa.free(name);
         if (w.options.follow_symlinks) {
-            var buffer: [std.fs.max_path_bytes]u8 = undefined;
+            var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
             const len = try dir.realPath(io, &buffer);
             for (w.frames.items) |ancestor| if (std.mem.eql(u8, ancestor.canonical.?, buffer[0..len])) {
                 dir.close(io);
