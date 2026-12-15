@@ -144,6 +144,14 @@ pub const Reading = struct {
     pub fn isSeparator(r: Reading, code: unit.Code) bool {
         return if (r.separator) |s| code == s else false;
     }
+
+    /// Whether `code`, at a position that begins a component when `start`,
+    /// is a leading dot hidden from wildcards. A separator begins no
+    /// component, so a `.` that is the separator is never one, as an
+    /// alternate separator `.` never is: it reads as the separator.
+    pub fn hidden(r: Reading, code: unit.Code, start: bool) bool {
+        return r.leading_dot and start and code == '.' and !r.isSeparator(code);
+    }
 };
 
 /// A compiled automaton. Its slices belong to whoever built it.
@@ -174,7 +182,7 @@ pub const Program = struct {
     pub fn consumesCanonical(p: Program, k: usize, code: unit.Code, canonical: unit.Code, start: bool) bool {
         const node = p.nodes[k];
         const r = p.reading;
-        const hidden = r.leading_dot and start and code == '.';
+        const hidden = r.hidden(code, start);
         return switch (node.op) {
             .lit => canonical == node.arg,
             .dot => code == '.',

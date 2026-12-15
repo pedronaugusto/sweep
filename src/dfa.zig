@@ -411,7 +411,7 @@ const Landing = struct { possible: bool, start: bool };
 fn outcomes(p: Program, k: usize, start: bool) [2]Landing {
     const node = p.nodes[k];
     const r = p.reading;
-    const hidden_dot = r.leading_dot and start;
+    const hidden_dot = r.hidden('.', start);
     var on_other = false;
     var on_sep = false;
     switch (node.op) {

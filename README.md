@@ -190,7 +190,7 @@ One parser reads every dialect; each `Syntax` field is independent:
 | `single_brace_literal` | A brace group with no comma keeps its braces literally. |
 | `globstar_slash` | Under `.anywhere`, `/**/` also matches zero directories. |
 | `bracket_separator_literal` | A bracket containing an unescaped separator is literal text. |
-| `leading_dot` | `.explicit`: a `.` starting a component is matched only by a literal `.` starting a pattern component. |
+| `leading_dot` | `.explicit`: a `.` starting a component is matched only by a literal `.` starting a pattern component. A separator starts no component: with `.` as the separator, a `.` is the separator, never a leading dot. |
 
 | Preset | Equals |
 |---|---|

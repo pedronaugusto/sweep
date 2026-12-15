@@ -93,5 +93,41 @@ test "git dialects equal dowild and the oracle" {
 }
 
 test "every dialect equals the oracle" {
-    try shake.check(std.testing.allocator, {}, dialectOne, .{ .cases = 8000 });
+    try shake.check(std.testing.allocator, {}, dialectOne, .{ .cases = 8000, .regressions = &.{"3:1:0:0:0:0:1:0:0:1e848:4:1e848:1d:0:1e848:3"} });
+}
+
+/// With `.` as the separator no `.` begins a component, so a leading-dot
+/// rule has nothing to hide: sweep and the oracle answer as without one.
+fn dotSeparatorOne(_: void, c: *shake.Case) anyerror!void {
+    const s = c.source;
+    var pattern_buf: [16]u8 = undefined;
+    var text_buf: [16]u8 = undefined;
+    var options = gen.options(s);
+    options.syntax.separator = '.';
+    const pattern = gen.string(s, &pattern_buf, &gen.any_pattern);
+    const text = gen.string(s, &text_buf, &gen.any_text);
+    options.syntax.leading_dot = .ordinary;
+    const ordinary = sweepAnswer(pattern, text, options);
+    options.syntax.leading_dot = .explicit;
+    const explicit = sweepAnswer(pattern, text, options);
+    const naive = oracle.match(std.testing.allocator, pattern, text, options);
+    if (explicit != ordinary or naive != explicit) {
+        std.debug.print("dot separator: \"{f}\" vs \"{f}\" ({any}): ordinary {t}, explicit {t}, oracle {t}\n", .{ std.zig.fmtString(pattern), std.zig.fmtString(text), options, ordinary, explicit, naive });
+        return error.TestUnexpectedResult;
+    }
+}
+
+test "a `.` separator is never a leading dot" {
+    const options: sweep.Options = .{ .syntax = .{ .separator = '.', .leading_dot = .explicit, .brackets = .none } };
+    for ([_][2][]const u8{
+        .{ "**.", "." },
+        .{ "**.a", ".a" },
+        .{ "a.**.", "a.." },
+        .{ "**", "." },
+        .{ "**.", ".." },
+    }) |row| {
+        try std.testing.expectEqual(Answer.yes, sweepAnswer(row[0], row[1], options));
+        try std.testing.expectEqual(Answer.yes, oracle.match(std.testing.allocator, row[0], row[1], options));
+    }
+    try shake.check(std.testing.allocator, {}, dotSeparatorOne, .{ .cases = 4000 });
 }

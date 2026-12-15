@@ -76,6 +76,8 @@ pub const Syntax = struct {
         /// matched only by a literal `.`. `*`, `?`, brackets and `**` never
         /// match it, and a `*` standing at it matches nothing there, not
         /// even the empty run (`fnmatch` with `FNM_PATHNAME | FNM_PERIOD`).
+        /// A separator begins no component: with `.` as the separator, a
+        /// `.` is the separator and never a leading dot.
         explicit,
     };
 

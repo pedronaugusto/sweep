@@ -289,8 +289,10 @@ const Matcher = struct {
         return at == 0 or m.isSep(m.units[at - 1]);
     }
 
+    /// A leading dot: a `.` that begins a component. The separator begins
+    /// none, even when it is `.`.
     fn hidden(m: *const Matcher, at: usize) bool {
-        return m.options.syntax.leading_dot == .explicit and m.units[at] == '.' and m.atStart(at);
+        return m.options.syntax.leading_dot == .explicit and m.units[at] == '.' and !m.isSep(m.units[at]) and m.atStart(at);
     }
 
     fn litMatches(m: *const Matcher, code: Code, escaped: bool, text: Code) bool {

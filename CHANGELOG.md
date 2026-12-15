@@ -13,6 +13,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   sweep declared an owner of its own over them. Nothing sweep exports changed.
 - Development on preflight fab26f2, and the workflow generated for its ci, release and nightly tiers.
 
+### Fixed
+
+- Under `leading_dot = .explicit` with `.` as the separator, a `.` is the separator and never a leading dot: a
+  separator begins no component. sweep hid it from a globstar, so `**.` did not match `.`, nor `**.a` match `.a`,
+  where `**/` matches `/` and `**/a` matches `/a`. An alternate separator `.` was already read as the separator.
+
 ## [0.4.2] - 2026-11-30
 
 ### Changed
