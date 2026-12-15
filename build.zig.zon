@@ -16,13 +16,13 @@
     },
     .dev_dependencies = .{
         .preflight = .{
-            .url = "git+https://github.com/pedronaugusto/preflight#fab26f210fc23c52927effb4df3fabd57ff729bc",
-            .hash = "preflight-0.20.0-LX1ZwsC4KQBU1OTGnSyv5XhWqTV8hUdo3D-bB3c04NiC",
+            .url = "git+https://github.com/pedronaugusto/preflight#4352cd20502d67162de200e72bd6c6c3f32f6fd4",
+            .hash = "preflight-0.20.0-LX1ZwkOJKwCmmZyjEOc6375uACYqYPkE1ij2Rf30jOdj",
         },
 
         .shakedown = .{
-            .url = "git+https://github.com/pedronaugusto/shakedown#73426f3b7deca679a817f71f4e2c394deaf99b72",
-            .hash = "shakedown-0.6.0-BR8U49q-HACljmv9IHxsUOm4bA2HTgJ6EWiD6-Q93s4E",
+            .url = "git+https://github.com/pedronaugusto/shakedown#5d278e3ebc36e63bce8042f5a5ae251bdd2fec11",
+            .hash = "shakedown-0.8.0-BR8U40gSHQDdBB4ICK-qnoQ_icweKfeUSnOi8NnzRueh",
         },
     },
 }
