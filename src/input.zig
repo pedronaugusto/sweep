@@ -31,7 +31,7 @@ pub const ReadError = aegis.own.ReadFileError || aegis.own.ReadOpenedError || Io
 /// link turns the error. Every other error, and either errno anywhere
 /// else, keeps its meaning.
 pub fn noFollow(io: Io, dir: Io.Dir, path: []const u8, follow: bool, err: anytype) @TypeOf(err) {
-    switch (builtin.os.tag) {
+    switch (builtin.target.os.tag) {
         .freebsd, .netbsd => {},
         else => return err,
     }

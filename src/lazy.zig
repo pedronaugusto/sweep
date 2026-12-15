@@ -8,10 +8,13 @@ const program_mod = @import("program.zig");
 const parse = @import("parse.zig");
 const nfa = @import("nfa.zig");
 const dfa = @import("dfa.zig");
+const builtin = @import("builtin");
 
 const Allocator = std.mem.Allocator;
 const Program = program_mod.Program;
 pub const BuildError = Allocator.Error || program_mod.Bounds.Error;
+/// The step count and its bound are kept where this module's own mode checks safety.
+const runtime_safety = builtin.optimize.runtimeSafety();
 
 /// The entries of one reading that no strategy decides, as one program
 /// whose root forks into each entry.
@@ -325,7 +328,7 @@ pub const Cache = struct {
         if (c.start) |s| return s;
         var st = c.stepper();
         const n = st.start(c.buf);
-        if (std.debug.runtime_safety) steps.* += st.sim.steps;
+        if (runtime_safety) steps.* += st.sim.steps;
         const id = c.intern(c.buf[0..n], c.automaton.uses_start);
         c.start = id;
         return id;
@@ -337,13 +340,13 @@ pub const Cache = struct {
         const row = c.states[id].row + class;
         const known = c.arena[row];
         if (known != unknown) {
-            if (std.debug.runtime_safety) steps.* += 1;
+            if (runtime_safety) steps.* += 1;
             return known;
         }
         const s = c.states[id];
         var st = c.stepper();
         const n = st.next(c.kernelOf(id), s.start, code, c.buf);
-        if (std.debug.runtime_safety) steps.* += @max(1, st.sim.steps);
+        if (runtime_safety) steps.* += @max(1, st.sim.steps);
         const a = c.automaton;
         const generation = c.generation;
         const target = c.intern(c.buf[0..n], a.uses_start and a.reading.isSeparator(code));
@@ -398,7 +401,7 @@ const Run = struct {
     }
 
     fn consume(r: *Run, code: unit.Code) bool {
-        defer if (std.debug.runtime_safety) r.checkBound();
+        defer if (runtime_safety) r.checkBound();
         r.units += 1;
         if (r.sim) |*sim| return sim.step(code);
         const c = r.cache;

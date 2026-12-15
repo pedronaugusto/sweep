@@ -145,7 +145,7 @@ test "a walk returns exactly the paths of the tree that match, each once" {
                     @memcpy(path[len..][0..name.len], name);
                     len += name.len;
                 }
-                if (std.fs.path.dirname(path[0..len])) |parent| tmp.dir.createDirPath(io, parent) catch continue;
+                if (std.Io.Dir.path.dirname(path[0..len])) |parent| tmp.dir.createDirPath(io, parent) catch continue;
                 tmp.dir.writeFile(io, .{ .sub_path = path[0..len], .data = "" }) catch continue;
             }
             var pattern: [64]u8 = undefined;
