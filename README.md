@@ -11,7 +11,7 @@ matches composed scalars in patterns and names; defaults remain exact.
 
 ## Install
 
-Requires Zig 0.17.0. Fetch with `zig fetch --save
+Requires Zig 0.17.1. Fetch with `zig fetch --save
 git+https://github.com/pedronaugusto/sweep`, then obtain the `sweep` module through
 `b.dependency` and add it to your executable's imports. sweep depends at runtime
 on [aegis](https://github.com/pedronaugusto/aegis), the std-only safety library, and
@@ -293,7 +293,7 @@ a caller-supplied `std.Io`.
 
 ## Built with
 
-- [Zig](https://ziglang.org) 0.17.0 and its standard library; nothing is linked.
+- [Zig](https://ziglang.org) 0.17.1 and its standard library; nothing is linked.
 - [aegis](https://github.com/pedronaugusto/aegis) (checked integers, owned handles, assertions) and
   [xenoglyph](https://github.com/pedronaugusto/xenoglyph) (Unicode normalization) at runtime.
 - [bay](https://github.com/pedronaugusto/bay) runs sweep's development. [preflight](https://github.com/pedronaugusto/preflight) (the source checks, the tests and CI) and [shakedown](https://github.com/pedronaugusto/shakedown) (the test doubles) are dev dependencies through bay, which a project that depends on sweep never sees.
