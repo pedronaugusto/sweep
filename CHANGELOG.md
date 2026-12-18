@@ -11,7 +11,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Requires Zig 0.17.1 (`minimum_zig_version`), the family's Zig.
 - The walk's directory handles are owned by aegis's `own.Dir`, the family's one owner of an open directory, where
   sweep declared an owner of its own over them. Nothing sweep exports changed.
-- Development on preflight 67c59be, and the workflow generated for its ci, release and nightly tiers (its Linux release legs in pairs and its Windows links in one job).
+- Development on preflight 5c92696, and the workflow generated for its ci, release and nightly tiers (its Linux release legs in pairs and its Windows links in one job).
 
 ### Fixed
 
