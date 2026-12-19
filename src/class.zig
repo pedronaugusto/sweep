@@ -5,6 +5,7 @@
 //! Membership is decided for the canonical unit: the subject's unit after
 //! case folding, so a folding class only needs its lower-case letters.
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const unit = @import("unit.zig");
 const syntax = @import("syntax.zig");
 const unicode = @import("unicode.zig");
@@ -314,7 +315,7 @@ test "ranges merge and split around a separator" {
     f.range(0x350, 0x500);
     f.single(0x501);
     const class = f.finish(false, 0x380);
-    try std.testing.expectEqual(@as(u32, 2), class.count);
+    try expect.equal(@as(u32, 2), class.count);
     try std.testing.expect(class.contains(&table, 0x37f));
     try std.testing.expect(!class.contains(&table, 0x380));
     try std.testing.expect(class.contains(&table, 0x501));

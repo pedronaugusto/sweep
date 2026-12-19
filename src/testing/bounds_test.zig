@@ -2,6 +2,7 @@
 //! (node, context) states stay within (n + 1) × states, at sizes where a
 //! backtracker would not finish.
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const sweep = @import("../glob.zig");
 const program = @import("../program.zig");
 const parse = @import("../parse.zig");
@@ -59,7 +60,7 @@ fn family(comptime piece: []const u8, comptime times: usize, comptime tail: []co
     const pattern = repeat(piece, times) ++ tail;
     var owned: Owned = try .init(pattern, options);
     defer owned.deinit();
-    try std.testing.expectEqual(want, try owned.run(subject));
+    try expect.equal(want, try owned.run(subject));
 }
 
 test "forward epsilon closure leaves cycle scratch untouched" {
@@ -68,7 +69,7 @@ test "forward epsilon closure leaves cycle scratch untouched" {
     const sentinel: u64 = 0x123456789abcdef0;
     for (owned.seen) |bits| @memset(bits, sentinel);
     try std.testing.expect(try owned.run("src/a/main.c"));
-    for (owned.seen) |bits| for (bits) |word| try std.testing.expectEqual(sentinel, word);
+    for (owned.seen) |bits| for (bits) |word| try expect.equal(sentinel, word);
 }
 
 test "up to 32 stars before an absent literal" {

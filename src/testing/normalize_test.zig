@@ -4,6 +4,7 @@ const testdata = @import("testdata");
 const sweep = @import("../glob.zig");
 const normal = @import("../normal.zig");
 const t = std.testing;
+const expect = @import("shakedown").expect;
 const options: sweep.Options = .{ .syntax = .glob, .normalization = .nfc };
 
 test "NFC parsed syntax and composed wildcard boundaries" {
@@ -29,10 +30,10 @@ test "NFC parsed syntax and composed wildcard boundaries" {
         .{ "\xff", "\xfe", false },
     };
     for (cases) |c| {
-        try t.expectEqual(c[2], try sweep.match(c[0], c[1], options));
+        try expect.equal(c[2], try sweep.match(c[0], c[1], options));
         var p = try sweep.Pattern.compile(t.allocator, c[0], options);
         defer p.deinit();
-        try t.expectEqual(c[2], p.matches(c[1]));
+        try expect.equal(c[2], p.matches(c[1]));
         var b: sweep.Set.Builder = .init(t.allocator);
         defer b.deinit();
         _ = try b.add(c[0], .{ .options = options });
@@ -40,10 +41,10 @@ test "NFC parsed syntax and composed wildcard boundaries" {
         defer s.deinit();
         var cache: sweep.Set.Cache = try .init(t.allocator, &s, .{});
         defer cache.deinit();
-        try t.expectEqual(c[2], s.any(&cache, c[1], .file));
+        try expect.equal(c[2], s.any(&cache, c[1], .file));
     }
     for ([_][]const u8{ "[\u{344}]", "[q\u{301}]", "[\u{958}]", "[a-\u{344}]" }) |p| {
-        try t.expectError(error.InvalidPattern, sweep.Pattern.compile(t.allocator, p, options));
+        try expect.failure(error.InvalidPattern, sweep.Pattern.compile(t.allocator, p, options));
     }
     try t.expect(!try sweep.match("é", "e\u{301}", .{}));
     try t.expect(!try sweep.match("[é]", "e\u{301}", .{}));
@@ -54,10 +55,10 @@ test "Composed reads a text's backslash as a scalar like any other, at its offse
     var it: sweep.Composed = .init("a\\e\u{301}\\\\");
     const want = [_]struct { u21, usize }{ .{ 'a', 1 }, .{ '\\', 2 }, .{ 0xe9, 5 }, .{ '\\', 6 }, .{ '\\', 7 } };
     for (want) |w| {
-        try t.expectEqual(@as(?u21, w[0]), it.next());
-        try t.expectEqual(w[1], it.at);
+        try expect.equal(@as(?u21, w[0]), it.next());
+        try expect.equal(w[1], it.at);
     }
-    try t.expectEqual(@as(?u21, null), it.next());
+    try expect.equal(@as(?u21, null), it.next());
 }
 
 fn codes(bytes: []const u8, out: []u21) []u21 {
@@ -94,12 +95,12 @@ test "NFC Unicode 18 complete normalization conformance corpus" {
         const want = codes(values[1], &expected);
         for (values[0..3]) |v| {
             var actual: [128]u21 = undefined;
-            try t.expectEqualSlices(u21, want, codes(v, &actual));
+            try expect.equalSlices(u21, want, codes(v, &actual));
         }
         const kwant = codes(values[3], &expected);
         for (values[3..5]) |v| {
             var actual: [128]u21 = undefined;
-            try t.expectEqualSlices(u21, kwant, codes(v, &actual));
+            try expect.equalSlices(u21, kwant, codes(v, &actual));
         }
         rows += 1;
     }
@@ -110,7 +111,7 @@ test "NFC ancestor captures folding and mixed set policies" {
     var p = try sweep.Pattern.compile(t.allocator, "café/?", options);
     defer p.deinit();
     const subject = "cafe\u{301}/e\u{301}/child";
-    try t.expectEqual(@as(?usize, "cafe\u{301}/e\u{301}".len), p.ancestor(subject));
+    try expect.equal(@as(?usize, "cafe\u{301}/e\u{301}".len), p.ancestor(subject));
     try t.expect(p.leadsTo("cafe\u{301}"));
     var cache = try p.captureCache(t.allocator);
     defer cache.deinit();
@@ -128,16 +129,16 @@ test "NFC ancestor captures folding and mixed set policies" {
     defer s.deinit();
     var c: sweep.Set.Cache = try .init(t.allocator, &s, .{ .capacity = .fromRaw(256) });
     defer c.deinit();
-    try t.expectEqual(@as(?sweep.Set.Index, .fromRaw(1)), s.first(&c, "e\u{301}", .file));
+    try expect.equal(@as(?sweep.Set.Index, .fromRaw(1)), s.first(&c, "e\u{301}", .file));
     var ancestors = s.ancestors(&c, "e\u{301}/x", .file);
-    try t.expectEqual(@as(?sweep.Set.Index, .fromRaw(1)), ancestors.next().?.last);
+    try expect.equal(@as(?sweep.Set.Index, .fromRaw(1)), ancestors.next().?.last);
 }
 test "NFC unbounded combining runs remain canonically ordered" {
     const long = shakedown.corpus.repeat("\u{315}\u{300}", 2048);
     var it: normal.Iterator = .init(long, false);
-    for (0..2048) |_| try t.expectEqual(@as(?u21, 0x300), it.next());
-    for (0..2048) |_| try t.expectEqual(@as(?u21, 0x315), it.next());
-    try t.expectEqual(@as(?u21, null), it.next());
+    for (0..2048) |_| try expect.equal(@as(?u21, 0x300), it.next());
+    for (0..2048) |_| try expect.equal(@as(?u21, 0x315), it.next());
+    try expect.equal(@as(?u21, null), it.next());
 }
 
 test "NFC alternate separators stay parsed syntax and original offsets" {
@@ -149,10 +150,10 @@ test "NFC alternate separators stay parsed syntax and original offsets" {
         .{ "[é]", "dir\\e\u{301}", true },
     };
     for (rows) |r| {
-        try t.expectEqual(r[2], try sweep.match(r[0], r[1], opts));
+        try expect.equal(r[2], try sweep.match(r[0], r[1], opts));
         var p = try sweep.Pattern.compile(t.allocator, r[0], opts);
         defer p.deinit();
-        try t.expectEqual(r[2], p.matches(r[1]));
+        try expect.equal(r[2], p.matches(r[1]));
     }
 }
 
@@ -187,14 +188,14 @@ test "alternate separators stop ancestor prefixes at original byte offsets" {
             defer c.deinit();
             var prefixes = set.ancestors(&c, subject, .file);
             const dir = prefixes.next().?;
-            try t.expectEqual(@as(usize, 5), dir.end);
-            try t.expectEqual(@as(?sweep.Set.Index, null), dir.last);
+            try expect.equal(@as(usize, 5), dir.end);
+            try expect.equal(@as(?sweep.Set.Index, null), dir.last);
             const entry = prefixes.next().?;
-            try t.expectEqual(@as(usize, 9), entry.end);
-            try t.expectEqual(@as(?sweep.Set.Index, .fromRaw(0)), entry.last);
+            try expect.equal(@as(usize, 9), entry.end);
+            try expect.equal(@as(?sweep.Set.Index, .fromRaw(0)), entry.last);
             const tail = prefixes.next().?;
-            try t.expectEqual(subject.len, tail.end);
-            try t.expectEqual(@as(?sweep.Set.Index, null), tail.last);
+            try expect.equal(subject.len, tail.end);
+            try expect.equal(@as(?sweep.Set.Index, null), tail.last);
             try t.expect(prefixes.next() == null);
         }
     }
@@ -208,7 +209,7 @@ test "alternate ancestor separators preserve composed offsets and set grammar" {
         _ = try b.add("[é]", .{ .options = opts });
         var incompatible = opts;
         incompatible.syntax.alternate_separator = null;
-        try t.expectError(error.SeparatorMismatch, b.add("x", .{ .options = incompatible }));
+        try expect.failure(error.SeparatorMismatch, b.add("x", .{ .options = incompatible }));
         var set = try b.build();
         defer set.deinit();
         var cache: sweep.Set.Cache = try .init(t.allocator, &set, .{ .capacity = .fromRaw(capacity) });
@@ -219,10 +220,10 @@ test "alternate ancestor separators preserve composed offsets and set grammar" {
         var it = set.ancestors(&cache, subject, .file);
         for ([_]usize{ 0, 2, 6, subject.len }) |end| {
             const step = it.next().?;
-            try t.expectEqual(end, step.end);
+            try expect.equal(end, step.end);
             const kind: sweep.Set.Kind = if (end == subject.len) .file else .dir;
-            try t.expectEqual(set.last(&direct, subject[0..end], kind), step.last);
-            try t.expectEqual(@as(?sweep.Set.Index, if (end == 6) .fromRaw(0) else null), step.last);
+            try expect.equal(set.last(&direct, subject[0..end], kind), step.last);
+            try expect.equal(@as(?sweep.Set.Index, if (end == 6) .fromRaw(0) else null), step.last);
         }
         try t.expect(it.next() == null);
     }

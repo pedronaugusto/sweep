@@ -1,5 +1,6 @@
 //! `escape` against the matcher: an escaped literal matches itself.
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const sweep = @import("../glob.zig");
 const gen = @import("gen.zig");
 const shake = @import("shakedown");
@@ -25,7 +26,7 @@ fn escapeOne(_: void, c: *shake.Case) anyerror!void {
         std.debug.print("escape: \"{f}\" -> \"{f}\" ({any})\n", .{ std.zig.fmtString(text), std.zig.fmtString(pattern), options });
         return error.TestUnexpectedResult;
     }
-    try std.testing.expectEqual(sweep.literalPrefix(pattern, options.syntax) == pattern.len, std.mem.eql(u8, pattern, text));
+    try expect.equal(sweep.literalPrefix(pattern, options.syntax) == pattern.len, std.mem.eql(u8, pattern, text));
 }
 
 test "an escaped literal matches itself" {
@@ -39,5 +40,5 @@ test "escape quotes with brackets when escapes are off" {
     try std.testing.expectEqualStrings("a[*]b[[]c", w.buffered());
     try std.testing.expect(try sweep.match(w.buffered(), "a*b[c", .{ .syntax = .{ .escape = false } }));
     w = .fixed(&out);
-    try std.testing.expectError(error.Unrepresentable, sweep.escape(&w, "a*", .{ .escape = false, .brackets = .none }));
+    try expect.failure(error.Unrepresentable, sweep.escape(&w, "a*", .{ .escape = false, .brackets = .none }));
 }

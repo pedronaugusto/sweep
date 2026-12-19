@@ -1,4 +1,5 @@
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const sweep = @import("../glob.zig");
 const pattern_mod = @import("../pattern.zig");
 const unicode = @import("../unicode.zig");
@@ -7,16 +8,16 @@ const testdata = @import("testdata");
 
 fn engines(gpa: std.mem.Allocator, text: []const u8, subject: []const u8, options: sweep.Options, expected: bool) !void {
     const one = try sweep.match(text, subject, options);
-    try std.testing.expectEqual(expected, one);
+    try expect.equal(expected, one);
     var p: sweep.Pattern = try .compile(gpa, text, options);
     defer p.deinit();
-    try std.testing.expectEqual(one, p.matches(subject));
-    try std.testing.expectEqual(one, pattern_mod.matchesBy(&p, subject, .nfa));
+    try expect.equal(one, p.matches(subject));
+    try expect.equal(one, pattern_mod.matchesBy(&p, subject, .nfa));
     var captures = try p.captureCache(gpa);
     defer captures.deinit();
     const out = try gpa.alloc(?sweep.Pattern.Capture, captures.count());
     defer gpa.free(out);
-    try std.testing.expectEqual(one, try p.captures(&captures, subject, out));
+    try expect.equal(one, try p.captures(&captures, subject, out));
     var b: sweep.Set.Builder = .init(gpa);
     defer b.deinit();
     _ = try b.add(text, .{ .options = options });
@@ -24,7 +25,7 @@ fn engines(gpa: std.mem.Allocator, text: []const u8, subject: []const u8, option
     defer set.deinit();
     var cache: sweep.Set.Cache = try .init(gpa, &set, .{ .capacity = .fromRaw(0) });
     defer cache.deinit();
-    try std.testing.expectEqual(one, set.any(&cache, subject, .file));
+    try expect.equal(one, set.any(&cache, subject, .file));
 }
 
 fn decimal(_: void, c: *shake.Case) !void {
@@ -83,13 +84,13 @@ test "complete Unicode table agrees with raw default simple folding records" {
         const status = std.mem.trim(u8, fields.next().?, " ");
         if (!std.mem.eql(u8, status, "C") and !std.mem.eql(u8, status, "S")) continue;
         const to = try std.fmt.parseInt(u21, std.mem.trim(u8, fields.next().?, " "), 16);
-        try std.testing.expectEqual(to, unicode.fold(from));
-        try std.testing.expectEqual(to, unicode.fold(to));
+        try expect.equal(to, unicode.fold(from));
+        try expect.equal(to, unicode.fold(to));
         count += 1;
     }
-    try std.testing.expectEqual(@as(usize, 1533), count);
-    try std.testing.expectEqual(@as(u21, 0x130), unicode.fold(0x130));
-    try std.testing.expectEqual(@as(u21, 0x1100ff), unicode.fold(0x1100ff));
+    try expect.equal(@as(usize, 1533), count);
+    try expect.equal(@as(u21, 0x130), unicode.fold(0x130));
+    try expect.equal(@as(u21, 0x1100ff), unicode.fold(0x1100ff));
 }
 
 fn resources(gpa: std.mem.Allocator) !void {
@@ -111,7 +112,7 @@ test "complete capture cache survives all allocation failures and queries alloca
     const before = failing.allocations;
     try std.testing.expect(try p.captures(&cache, "ababXς", &out));
     try std.testing.expect(!try p.captures(&cache, "abab", &out));
-    try std.testing.expectEqual(before, failing.allocations);
+    try expect.equal(before, failing.allocations);
 }
 
 /// One row of syntax.tsv: mode, pattern, subject, and 1 where it matches.

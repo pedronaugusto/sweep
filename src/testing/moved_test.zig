@@ -1,6 +1,7 @@
 //! The glob tests of the packages sweep replaces, kept as they move in.
 //! Rows whose answer changed carry the reason.
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const sweep = @import("../glob.zig");
 
 /// gantry's path rules: git's dialect with the basename rule.
@@ -31,7 +32,7 @@ test "gantry: path globs are component-aware and double-star covers zero directo
         .{ .pattern = "*.zig", .path = "main.ZIG", .want = false },
         .{ .pattern = "a*b?d", .path = "a12b3d", .want = true },
     };
-    for (cases) |case| try std.testing.expectEqual(case.want, pathRule(case.pattern, case.path));
+    for (cases) |case| try expect.equal(case.want, pathRule(case.pattern, case.path));
 }
 
 test "gantry: ** is a whole component and a slashless pattern the base name" {
@@ -57,7 +58,7 @@ test "gantry: token patterns, star spans any bytes and question mark one" {
         .{ .pattern = "*\x1b[*", .text = "say \x1b[0m", .want = true },
         .{ .pattern = "a\\b", .text = "a\\b", .want = true },
     };
-    for (cases) |case| try std.testing.expectEqual(case.want, token(case.pattern, case.text));
+    for (cases) |case| try expect.equal(case.want, token(case.pattern, case.text));
 }
 
 /// lookout's filter policy over sets: an ignore list wins, an include list

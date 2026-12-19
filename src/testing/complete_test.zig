@@ -1,13 +1,14 @@
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const sweep = @import("../glob.zig");
 const pattern_mod = @import("../pattern.zig");
 
 fn agrees(pattern: []const u8, subject: []const u8, options: sweep.Options, want: bool) !void {
-    try std.testing.expectEqual(want, try sweep.match(pattern, subject, options));
+    try expect.equal(want, try sweep.match(pattern, subject, options));
     var p: sweep.Pattern = try .compile(std.testing.allocator, pattern, options);
     defer p.deinit();
-    try std.testing.expectEqual(want, p.matches(subject));
-    try std.testing.expectEqual(want, pattern_mod.matchesBy(&p, subject, .nfa));
+    try expect.equal(want, p.matches(subject));
+    try expect.equal(want, pattern_mod.matchesBy(&p, subject, .nfa));
     var builder: sweep.Set.Builder = .init(std.testing.allocator);
     defer builder.deinit();
     _ = try builder.add(pattern, .{ .options = options });
@@ -15,7 +16,7 @@ fn agrees(pattern: []const u8, subject: []const u8, options: sweep.Options, want
     defer set.deinit();
     var cache: sweep.Set.Cache = try .init(std.testing.allocator, &set, .{ .capacity = .fromRaw(0) });
     defer cache.deinit();
-    try std.testing.expectEqual(want, set.any(&cache, subject, .file));
+    try expect.equal(want, set.any(&cache, subject, .file));
 }
 
 test "complete regular extglob optional, repeat, alternate and nesting" {
@@ -30,8 +31,8 @@ test "complete regular extglob optional, repeat, alternate and nesting" {
     try agrees("@({a,b}|+(c|d))", "cddc", o, true);
     try agrees("@(a|b)", "ab", o, false);
     try agrees("*(|a)", "aaa", o, true);
-    try std.testing.expectError(error.InvalidPattern, sweep.match("+(a", "a", o));
-    try std.testing.expectError(error.InvalidPattern, sweep.match("!(a)", "a", o));
+    try expect.failure(error.InvalidPattern, sweep.match("+(a", "a", o));
+    try expect.failure(error.InvalidPattern, sweep.match("!(a)", "a", o));
 }
 
 test "complete compiled direct eligibility respects custom separators" {
@@ -74,7 +75,7 @@ test "complete editorconfig decimal intervals do not expand" {
     var rooted = try sweep.Pattern.compile(std.testing.allocator, "/src/*.c", o);
     defer rooted.deinit();
     try std.testing.expectEqualStrings("src", rooted.base());
-    try std.testing.expectError(error.InvalidPattern, sweep.match("{3..1}", "2", o));
+    try expect.failure(error.InvalidPattern, sweep.match("{3..1}", "2", o));
 }
 
 test "complete Unicode simple folding covers scalar and range equivalence" {
@@ -105,18 +106,18 @@ test "complete captures are greedy byte ranges and optional on ordinary matching
     var cache = try p.captureCache(std.testing.allocator);
     defer cache.deinit();
     var out: [8]?sweep.Pattern.Capture = undefined;
-    try std.testing.expectEqual(@as(usize, 3), cache.count());
+    try expect.equal(@as(usize, 3), cache.count());
     try std.testing.expect(try p.captures(&cache, "src/lib/é.h", &out));
-    try std.testing.expectEqualDeep(@as(?sweep.Pattern.Capture, .{ .start = 4, .end = 7 }), out[0]);
-    try std.testing.expectEqualDeep(@as(?sweep.Pattern.Capture, .{ .start = 8, .end = 10 }), out[1]);
-    try std.testing.expectEqualDeep(@as(?sweep.Pattern.Capture, .{ .start = 11, .end = 12 }), out[2]);
+    try expect.equalDeep(@as(?sweep.Pattern.Capture, .{ .start = 4, .end = 7 }), out[0]);
+    try expect.equalDeep(@as(?sweep.Pattern.Capture, .{ .start = 8, .end = 10 }), out[1]);
+    try expect.equalDeep(@as(?sweep.Pattern.Capture, .{ .start = 11, .end = 12 }), out[2]);
     try std.testing.expect(!try p.captures(&cache, "src/lib/a.rs", &out));
-    try std.testing.expectError(error.BufferTooSmall, p.captures(&cache, "", out[0..1]));
+    try expect.failure(error.BufferTooSmall, p.captures(&cache, "", out[0..1]));
     var greedy: sweep.Pattern = try .compile(std.testing.allocator, "*a*", .{});
     defer greedy.deinit();
     var scratch = try greedy.captureCache(std.testing.allocator);
     defer scratch.deinit();
     try std.testing.expect(try greedy.captures(&scratch, "aaba", &out));
-    try std.testing.expectEqualDeep(@as(?sweep.Pattern.Capture, .{ .start = 0, .end = 3 }), out[0]);
-    try std.testing.expectEqualDeep(@as(?sweep.Pattern.Capture, .{ .start = 4, .end = 4 }), out[1]);
+    try expect.equalDeep(@as(?sweep.Pattern.Capture, .{ .start = 0, .end = 3 }), out[0]);
+    try expect.equalDeep(@as(?sweep.Pattern.Capture, .{ .start = 4, .end = 4 }), out[1]);
 }

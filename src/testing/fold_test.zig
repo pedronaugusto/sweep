@@ -1,5 +1,6 @@
 //! The public scalar mapping shares the matcher's one Unicode owner.
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const sweep = @import("../glob.zig");
 const unicode = @import("../unicode.zig");
 const shake = @import("shakedown");
@@ -7,7 +8,7 @@ const xenoglyph = @import("xenoglyph");
 
 test "public simple folding is the matcher's on every code" {
     var code: u21 = 0;
-    while (code <= 0x1100ff) : (code += 1) try std.testing.expectEqual(unicode.fold(code), sweep.foldCase(code));
+    while (code <= 0x1100ff) : (code += 1) try expect.equal(unicode.fold(code), sweep.foldCase(code));
 }
 
 /// A scalar `[lo-hi]` can be written with: no surrogate, no ASCII syntax.
@@ -56,7 +57,7 @@ fn probe(p: *sweep.Pattern, lo: u21, hi: u21, x: u21) !void {
     }
     var subject: [4]u8 = undefined;
     const len = try std.unicode.utf8Encode(x, &subject);
-    try std.testing.expectEqual(expected, p.matches(subject[0..len]));
+    try expect.equal(expected, p.matches(subject[0..len]));
 }
 
 test "a folded bracket range matches what folds as a member does, and nothing else" {
@@ -85,14 +86,14 @@ test "a folded bracket range matches what folds as a member does, and nothing el
 fn stable(_: void, c: *shake.Case) !void {
     const code = shake.gen.intRange(c.source, u21, 0, 0x1fffff);
     const folded = sweep.foldCase(code);
-    try std.testing.expectEqual(folded, sweep.foldCase(folded));
-    if (code > 0x10ffff) try std.testing.expectEqual(code, folded);
+    try expect.equal(folded, sweep.foldCase(folded));
+    if (code > 0x10ffff) try expect.equal(code, folded);
 }
 
 test "public simple folding is idempotent and keeps raw byte codes" {
     try shake.check(std.testing.allocator, {}, stable, .{ .cases = 10000 });
-    try std.testing.expectEqual(@as(u21, 0xe9), sweep.foldCase(0xc9));
-    try std.testing.expectEqual(@as(u21, 0xdf), sweep.foldCase(0xdf));
-    try std.testing.expectEqual(@as(u21, 0x130), sweep.foldCase(0x130));
-    try std.testing.expectEqual(@as(u21, 0x3c3), sweep.foldCase(0x3c2));
+    try expect.equal(@as(u21, 0xe9), sweep.foldCase(0xc9));
+    try expect.equal(@as(u21, 0xdf), sweep.foldCase(0xdf));
+    try expect.equal(@as(u21, 0x130), sweep.foldCase(0x130));
+    try expect.equal(@as(u21, 0x3c3), sweep.foldCase(0x3c2));
 }

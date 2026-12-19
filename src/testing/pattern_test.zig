@@ -1,6 +1,7 @@
 //! A compiled pattern against the one-shot matcher: every executor gives
 //! the same answer, and `ancestor` and `leadsTo` equal brute force.
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const sweep = @import("../glob.zig");
 const gen = @import("gen.zig");
 const shake = @import("shakedown");
@@ -16,7 +17,7 @@ const Pattern = sweep.Pattern;
 fn compiled(pattern: []const u8, options: sweep.Options) !?Pattern {
     return Pattern.compile(gpa, pattern, options) catch |err| switch (err) {
         error.InvalidPattern => {
-            try std.testing.expectError(error.InvalidPattern, sweep.match(pattern, "", options));
+            try expect.failure(error.InvalidPattern, sweep.match(pattern, "", options));
             return null;
         },
         else => return err,
@@ -188,7 +189,7 @@ test "literal patterns take a strategy, plain ones direct execution, the rest a 
     for (cases) |case| {
         var p: Pattern = try .compile(gpa, case.pattern, case.options);
         defer p.deinit();
-        try std.testing.expectEqual(case.strategy, p.strategy != null);
+        try expect.equal(case.strategy, p.strategy != null);
         if (!case.strategy) try std.testing.expect(p.direct != null or p.eager != null);
     }
     var p: Pattern = try .compile(gpa, "src/**/test_*.zig", .{});
@@ -205,7 +206,7 @@ test "patterns past the eager DFA's cap keep their NFA" {
     var p: Pattern = try .compile(gpa, pattern.items, .{});
     defer p.deinit();
     const text = repeat("a", 300) ++ "b";
-    try std.testing.expectEqual(try sweep.match(pattern.items, text, .{}), p.matches(text));
+    try expect.equal(try sweep.match(pattern.items, text, .{}), p.matches(text));
     try std.testing.expect(p.matches(text));
 }
 
@@ -221,8 +222,8 @@ test "a pattern at the longest runs its NFA on the stack, and a longer one is a 
     // One unit more: refused, with the reason, and a set of one entry takes it.
     try pattern.append(gpa, 'x');
     var diagnostics: sweep.Diagnostics = .{ .reason = .unclosed_brace };
-    try std.testing.expectError(error.PatternTooLong, Pattern.compile(gpa, pattern.items, .{ .diagnostics = &diagnostics }));
-    try std.testing.expectEqual(sweep.Diagnostics.Reason.too_long, diagnostics.reason);
+    try expect.failure(error.PatternTooLong, Pattern.compile(gpa, pattern.items, .{ .diagnostics = &diagnostics }));
+    try expect.equal(sweep.Diagnostics.Reason.too_long, diagnostics.reason);
     var builder: sweep.Set.Builder = .init(gpa);
     defer builder.deinit();
     _ = try builder.add(pattern.items, .{});
@@ -265,7 +266,7 @@ test "a component run then anything, and every subject, are literal strategies" 
     for (cases) |case| {
         var p: Pattern = try .compile(gpa, case.pattern, case.options);
         defer p.deinit();
-        try std.testing.expectEqual(case.kind, p.strategy.?.kind);
+        try expect.equal(case.kind, p.strategy.?.kind);
         const Check = struct {
             p: *const Pattern,
             pattern: []const u8,

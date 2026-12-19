@@ -1,4 +1,5 @@
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const sweep = @import("../glob.zig");
 const walking = @import("../walk.zig");
 const shakedown = @import("shakedown");
@@ -10,7 +11,7 @@ fn tree(io: std.Io, dir: std.Io.Dir) !void {
 }
 
 fn pathsEqual(paths: *const walking.Paths, want: []const []const u8) !void {
-    try std.testing.expectEqual(want.len, paths.items().len);
+    try expect.equal(want.len, paths.items().len);
     for (paths.items(), want) |entry, name| try std.testing.expectEqualStrings(name, entry.path);
 }
 
@@ -53,8 +54,8 @@ test "complete Walk survives all allocation failures and Io cancellation" {
     try std.testing.checkAllAllocationFailures(allocator.allocator(), failedExpansion, .{ tmp.dir, &p });
     const fault = try shakedown.FaultIo.init(gpa, io, .{ .plan = &.{.{ .at = .{ .nth = .{ .call = .dirOpenDir, .n = 1 } }, .fault = .{ .fail = error.Canceled } }} });
     defer fault.deinit();
-    try std.testing.expectError(error.Canceled, walking.Walk.open(gpa, fault.io(), tmp.dir, .{ .pattern = &p }, .{}));
-    try std.testing.expectEqual(@as(u64, 1), fault.count(.dirOpenDir));
+    try expect.failure(error.Canceled, walking.Walk.open(gpa, fault.io(), tmp.dir, .{ .pattern = &p }, .{}));
+    try expect.equal(@as(u64, 1), fault.count(.dirOpenDir));
 }
 
 test "complete Walk symlink policy and ancestor cycles" {
@@ -76,7 +77,7 @@ test "complete Walk symlink policy and ancestor cycles" {
     defer base.deinit();
     var ignored = try walking.expand(gpa, io, tmp.dir, .{ .pattern = &base }, .{});
     defer ignored.deinit();
-    try std.testing.expectEqual(@as(usize, 0), ignored.items().len);
+    try expect.equal(@as(usize, 0), ignored.items().len);
 }
 
 test "complete Walk propagates directory read faults and closes its handles" {
@@ -90,8 +91,8 @@ test "complete Walk propagates directory read faults and closes its handles" {
     defer fault.deinit();
     var walk = try walking.Walk.open(gpa, fault.io(), tmp.dir, .{ .pattern = &p }, .{});
     defer walk.deinit(fault.io());
-    try std.testing.expectError(error.SystemResources, walk.next(fault.io()));
-    try std.testing.expectEqual(@as(u64, 1), fault.count(.dirRead));
+    try expect.failure(error.SystemResources, walk.next(fault.io()));
+    try expect.equal(@as(u64, 1), fault.count(.dirRead));
 }
 
 test "complete Walk skips reported link loops and propagates unexpected Io errors" {
@@ -117,10 +118,10 @@ test "complete Walk skips reported link loops and propagates unexpected Io error
             var walk = try walking.Walk.open(gpa, fault.io(), root, .{ .pattern = &p }, .{ .follow_symlinks = true });
             defer walk.deinit(fault.io());
             if (failure == error.SymLinkLoop) {
-                try std.testing.expectEqual(@as(?walking.Walk.Entry, null), try walk.next(fault.io()));
-            } else try std.testing.expectError(error.Unexpected, walk.next(fault.io()));
+                try expect.equal(@as(?walking.Walk.Entry, null), try walk.next(fault.io()));
+            } else try expect.failure(error.Unexpected, walk.next(fault.io()));
         }
-        try std.testing.expectEqual(@as(u64, 1), fault.count(.dirStatFile));
-        try std.testing.expectEqual(fault.count(.dirOpenDir), fault.count(.dirClose));
+        try expect.equal(@as(u64, 1), fault.count(.dirStatFile));
+        try expect.equal(fault.count(.dirOpenDir), fault.count(.dirClose));
     }
 }

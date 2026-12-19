@@ -8,6 +8,7 @@ const sweep = @import("../glob.zig");
 const walking = @import("../walk.zig");
 
 const testing = std.testing;
+const expect = @import("shakedown").expect;
 const gen = shakedown.gen;
 const options: sweep.Options = .{ .syntax = .glob };
 
@@ -84,10 +85,10 @@ test "captures say what matches says, change nothing on a nonmatch, and lie in t
             const untouched: sweep.Pattern.Capture = .{ .start = 999, .end = 999 };
             @memset(slots, untouched);
             const got = try p.captures(&cache, d.subject, slots);
-            try testing.expectEqual(p.matches(d.subject), got);
+            try expect.equal(p.matches(d.subject), got);
             for (slots) |slot| {
                 if (!got) {
-                    try testing.expectEqual(untouched, slot.?);
+                    try expect.equal(untouched, slot.?);
                     continue;
                 }
                 const c = slot orelse continue;
@@ -168,7 +169,7 @@ test "a walk returns exactly the paths of the tree that match, each once" {
             var paths = try walking.expand(gpa, io, tmp.dir, .{ .pattern = &p }, .{ .order = .lexical });
             defer paths.deinit();
             errdefer std.debug.print("pattern {s}: walked {d}, matching {d}\n", .{ d.pattern, paths.items().len, want.items.len });
-            try testing.expectEqual(want.items.len, paths.items().len);
+            try expect.equal(want.items.len, paths.items().len);
             for (want.items, paths.items()) |w, got| try testing.expectEqualStrings(w, got.path);
         }
     }.one, .{ .cases = 200 });

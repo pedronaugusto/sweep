@@ -1,6 +1,7 @@
 //! Small questions about pattern text: which bytes are special, how much of
 //! a pattern is a plain literal, and how to write a literal as a pattern.
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const syntax = @import("syntax.zig");
 
 const Syntax = syntax.Syntax;
@@ -70,8 +71,8 @@ test isSpecial {
 }
 
 test literalPrefix {
-    try std.testing.expectEqual(@as(usize, 4), literalPrefix("src/*.zig", .git));
-    try std.testing.expectEqual(@as(usize, 3), literalPrefix("a/b", .git));
-    try std.testing.expectEqual(@as(usize, 2), literalPrefix("a/{b,c}", .glob));
-    try std.testing.expectEqual(@as(usize, 7), literalPrefix("a/{b,c}", .git));
+    try expect.equal(@as(usize, 4), literalPrefix("src/*.zig", .git));
+    try expect.equal(@as(usize, 3), literalPrefix("a/b", .git));
+    try expect.equal(@as(usize, 2), literalPrefix("a/{b,c}", .glob));
+    try expect.equal(@as(usize, 7), literalPrefix("a/{b,c}", .git));
 }

@@ -1,5 +1,6 @@
 //! The direct one-shot executor against the automaton, on plain patterns.
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const syntax = @import("../syntax.zig");
 const direct = @import("../direct.zig");
 const Pattern = @import("../pattern.zig").Pattern;
@@ -119,7 +120,7 @@ fn build(random: std.Random, buffer: []u8, pieces: []const []const u8) []u8 {
 }
 
 fn expectOutcome(want: direct.Outcome, pattern: []const u8, subject: []const u8, options: syntax.Options) !void {
-    try std.testing.expectEqual(want, direct.match(pattern, subject, options, room));
+    try expect.equal(want, direct.match(pattern, subject, options, room));
 }
 
 test "a pattern answered early is answered only when its unread rest is plain" {
@@ -184,13 +185,13 @@ test "a call refuses what it cannot hold, whoever would read the pattern" {
     // Plain brackets past the call's room: refused, even where the first
     // byte decides.
     var diagnostics: syntax.Diagnostics = .{ .reason = .unclosed_brace };
-    try std.testing.expectError(error.PatternTooLong, match(repeat("[a]", 65), repeat("a", 65), .{ .diagnostics = &diagnostics }));
-    try std.testing.expectEqual(syntax.Diagnostics.Reason.too_long, diagnostics.reason);
-    try std.testing.expectError(error.PatternTooLong, match("b" ++ repeat("[a]", 65), "a", .{}));
+    try expect.failure(error.PatternTooLong, match(repeat("[a]", 65), repeat("a", 65), .{ .diagnostics = &diagnostics }));
+    try expect.equal(syntax.Diagnostics.Reason.too_long, diagnostics.reason);
+    try expect.failure(error.PatternTooLong, match("b" ++ repeat("[a]", 65), "a", .{}));
     try std.testing.expect(try match(repeat("[a]", 64), repeat("a", 64), .{}));
     // Units past the call's room, plain or not.
-    try std.testing.expectError(error.PatternTooLong, match(repeat("a", 1025), repeat("a", 1025), .{}));
-    try std.testing.expectError(error.PatternTooLong, match("b" ++ repeat("a", 1024), "a", .{}));
+    try expect.failure(error.PatternTooLong, match(repeat("a", 1025), repeat("a", 1025), .{}));
+    try expect.failure(error.PatternTooLong, match("b" ++ repeat("a", 1024), "a", .{}));
     try std.testing.expect(try match(repeat("a", 1024), repeat("a", 1024), .{}));
 }
 

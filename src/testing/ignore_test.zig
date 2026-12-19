@@ -3,6 +3,7 @@
 //! (what `ls-files --others` lists), their trees built in a temporary
 //! directory.
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const ignore = @import("../ignore.zig");
 const walking = @import("../walk.zig");
 const Kind = @import("../set.zig").Kind;
@@ -17,7 +18,7 @@ fn write(io: std.Io, dir: std.Io.Dir, path: []const u8, data: []const u8) !void 
 fn expectOrigin(c: *ignore.Checker, path: []const u8, kind: Kind, want: ?[]const u8, excluded: bool) !void {
     const m = try c.match(std.testing.io, path, kind);
     errdefer std.debug.print("path {s}\n", .{path});
-    try std.testing.expectEqual(excluded, m.excluded);
+    try expect.equal(excluded, m.excluded);
     const w = want orelse return std.testing.expect(m.by == null);
     const by = m.by orelse return error.TestExpectedOrigin;
     var buf: [256]u8 = undefined;
@@ -130,7 +131,7 @@ test "t0008: info/exclude trumps core.excludesFile" {
 fn checkIgnored(s: *ignore.Stack, paths: []const struct { []const u8, Kind, bool }) !void {
     for (paths) |p| {
         errdefer std.debug.print("path {s}\n", .{p[0]});
-        try std.testing.expectEqual(p[2], s.matchPath(p[0], p[1]).excluded);
+        try expect.equal(p[2], s.matchPath(p[0], p[1]).excluded);
     }
 }
 
@@ -215,15 +216,15 @@ test "t0008: links followed in the global files, refused in the tree" {
     try tmp.dir.symLink(io, "ignore", ".gitignore", .{});
     var refused: ignore.Stack = .init(gpa, .{});
     defer refused.deinit();
-    try std.testing.expectError(error.LinkRefused, refused.addDirectory(io, tmp.dir, ""));
+    try expect.failure(error.LinkRefused, refused.addDirectory(io, tmp.dir, ""));
     // git warns and goes on: the file is absent, and said to be.
     var warned: ignore.Stack = .init(gpa, .{ .unreadable = .skip });
     defer warned.deinit();
     try warned.addDirectory(io, tmp.dir, "");
     try std.testing.expect(!warned.matchPath("file", .file).excluded);
-    try std.testing.expectEqual(1, warned.skipped().len);
+    try expect.equal(1, warned.skipped().len);
     try std.testing.expectEqualStrings(".gitignore", warned.skipped()[0].source);
-    try std.testing.expectEqual(error.LinkRefused, warned.skipped()[0].reason);
+    try expect.equal(error.LinkRefused, warned.skipped()[0].reason);
 }
 
 test "t0008: a file past the limit is refused, or skipped and said to be" {
@@ -233,11 +234,11 @@ test "t0008: a file past the limit is refused, or skipped and said to be" {
     try write(io, tmp.dir, ".gitignore", "a-long-enough-line\n");
     var refused: ignore.Stack = .init(gpa, .{ .max_file = .fromRaw(8) });
     defer refused.deinit();
-    try std.testing.expectError(error.FileTooLarge, refused.addDirectory(io, tmp.dir, ""));
+    try expect.failure(error.FileTooLarge, refused.addDirectory(io, tmp.dir, ""));
     var warned: ignore.Stack = .init(gpa, .{ .max_file = .fromRaw(8), .unreadable = .skip });
     defer warned.deinit();
     try warned.addDirectory(io, tmp.dir, "");
-    try std.testing.expectEqual(error.FileTooLarge, warned.skipped()[0].reason);
+    try expect.equal(error.FileTooLarge, warned.skipped()[0].reason);
 }
 
 /// t3001's tree: four directories of `a.1` to `a.8`, three `#` files, and
@@ -260,7 +261,7 @@ fn others(io: std.Io, dir: std.Io.Dir, stack: *ignore.Stack, want: []const []con
     var paths = try walking.expand(gpa, io, dir, .everything, .{ .files_only = true, .order = .lexical, .ignore = stack });
     defer paths.deinit();
     errdefer for (paths.items()) |entry| std.debug.print("{s}\n", .{entry.path});
-    try std.testing.expectEqual(want.len, paths.items().len);
+    try expect.equal(want.len, paths.items().len);
     for (paths.items(), want) |entry, name| try std.testing.expectEqualStrings(name, entry.path);
 }
 
@@ -351,7 +352,7 @@ test "a walk drops a directory's levels as it leaves it" {
     defer stack.deinit();
     const before = stack.mark();
     try others(io, tmp.dir, &stack, &.{ "x/.gitignore", "y/b.log" });
-    try std.testing.expectEqual(before, stack.mark());
+    try expect.equal(before, stack.mark());
 }
 
 test "a walk starting below a pattern's base reads the ignore files above it" {
@@ -370,7 +371,7 @@ test "a walk starting below a pattern's base reads the ignore files above it" {
     defer stack.deinit();
     var paths = try walking.expand(gpa, io, tmp.dir, .{ .pattern = &p }, .{ .files_only = true, .order = .lexical, .ignore = &stack });
     defer paths.deinit();
-    try std.testing.expectEqual(3, paths.items().len);
+    try expect.equal(3, paths.items().len);
     try std.testing.expectEqualStrings("src/lib/.gitignore", paths.items()[0].path);
     try std.testing.expectEqualStrings("src/lib/b.c", paths.items()[1].path);
     try std.testing.expectEqualStrings("src/lib/keep.o", paths.items()[2].path);
@@ -380,7 +381,7 @@ test "a walk starting below a pattern's base reads the ignore files above it" {
     try stack.addPatterns(&.{"build/"}, .{ .group = .command_line, .source = "--exclude" });
     var none = try walking.expand(gpa, io, tmp.dir, .{ .pattern = &b }, .{ .files_only = true, .ignore = &stack });
     defer none.deinit();
-    try std.testing.expectEqual(0, none.items().len);
+    try expect.equal(0, none.items().len);
 }
 
 test "a checker reads each directory's files once, and again after one failed" {
@@ -395,7 +396,7 @@ test "a checker reads each directory's files once, and again after one failed" {
     defer c.deinit();
     try std.testing.expect((try c.match(io, "a/b/x.log", .file)).excluded);
     try std.testing.expect(!(try c.match(io, "a/x.log", .file)).excluded);
-    try std.testing.expectEqual(2, c.stack.levels.items.len);
+    try expect.equal(2, c.stack.levels.items.len);
     try std.testing.expect(std.meta.isError(c.match(io, "c/x.log", .file)));
     try tmp.dir.deleteDir(io, "c/.gitignore");
     try write(io, tmp.dir, "c/.gitignore", "*.log\n");
@@ -414,7 +415,7 @@ test "a checker hands its stack back with every level it read, the caller's firs
     // The checker is done: its stack is the caller's again, nothing left behind.
     var back = c.toStack();
     defer back.deinit();
-    try std.testing.expectEqual(2, back.levels.items.len);
+    try expect.equal(2, back.levels.items.len);
     const m = back.matchPath("a/keep.log", .file);
     try std.testing.expect(!m.excluded);
     try std.testing.expectEqualStrings("a/.gitignore", m.by.?.source);
@@ -598,7 +599,7 @@ test "a file whose level runs out of memory is freed once, whichever allocation 
         var stack: ignore.Stack = .init(failing.allocator(), .{});
         defer stack.deinit();
         stack.addDirectory(io, tmp.dir, "") catch |err| {
-            try std.testing.expectEqual(error.OutOfMemory, err);
+            try expect.equal(error.OutOfMemory, err);
             continue;
         };
         if (!failing.has_induced_failure) break;

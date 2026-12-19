@@ -17,6 +17,7 @@
 //! whole call to the automaton, and so does one in the unread rest of a
 //! pattern answered early, since it may make the pattern invalid.
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const syntax = @import("syntax.zig");
 
 /// The answer, or who gives it.
@@ -720,11 +721,11 @@ test "separators are found word by word as one by one" {
         var it: Slashes = .init(subject, from);
         var at = from;
         while (std.mem.findScalarPos(u8, subject, at, '/')) |want| : (at = want + 1) {
-            try std.testing.expectEqual(@as(?usize, want), it.next());
+            try expect.equal(@as(?usize, want), it.next());
         }
-        try std.testing.expectEqual(@as(?usize, null), it.next());
+        try expect.equal(@as(?usize, null), it.next());
         const end = from + random.uintAtMost(usize, subject.len - from);
         const want = if (std.mem.findScalarLast(u8, subject[from..end], '/')) |i| from + i else null;
-        try std.testing.expectEqual(want, Slashes.last(subject, from, end));
+        try expect.equal(want, Slashes.last(subject, from, end));
     }
 }

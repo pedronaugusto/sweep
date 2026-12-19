@@ -1,6 +1,7 @@
 //! Memory: every allocation failure is survived without a leak, and no
 //! query allocates.
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const aegis = @import("aegis");
 const sweep = @import("../glob.zig");
 const pattern_mod = @import("../pattern.zig");
@@ -69,7 +70,7 @@ test "Pattern queries allocate nothing" {
             _ = p.ancestor(subject);
             _ = p.leadsTo(subject);
         }
-        try std.testing.expectEqual(before, failing.allocations);
+        try expect.equal(before, failing.allocations);
     }
 }
 
@@ -98,5 +99,5 @@ test "Set queries allocate nothing after Cache.init" {
         var it = set.ancestors(&cache, subject, .file);
         while (it.next()) |_| {}
     };
-    try std.testing.expectEqual(before, failing.allocations);
+    try expect.equal(before, failing.allocations);
 }

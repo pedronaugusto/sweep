@@ -4,6 +4,7 @@
 //! scalar is its value, and each byte of an ill-formed or truncated sequence
 //! is `ill_formed + byte`, a code no scalar has.
 const std = @import("std");
+const expect = @import("shakedown").expect;
 
 /// A unit's code.
 pub const Code = u21;
@@ -82,15 +83,15 @@ test "ill-formed bytes are one unit each and equal no scalar" {
         codes[n] = unit.code;
         at += unit.len;
     }
-    try std.testing.expectEqualSlices(Code, &.{ 'a', 0xe9, ill_formed + 0xff, ill_formed + 0xe2, ill_formed + 0x82 }, codes[0..n]);
-    try std.testing.expectEqual(@as(usize, 5), count(true, bytes));
-    try std.testing.expectEqual(@as(usize, 6), count(false, bytes));
+    try expect.equalSlices(Code, &.{ 'a', 0xe9, ill_formed + 0xff, ill_formed + 0xe2, ill_formed + 0x82 }, codes[0..n]);
+    try expect.equal(@as(usize, 5), count(true, bytes));
+    try expect.equal(@as(usize, 6), count(false, bytes));
 }
 
 test "overlong forms and surrogates are ill-formed" {
-    try std.testing.expectEqual(ill_formed + 0xc0, decode(true, "\xc0\xaf", 0).code);
-    try std.testing.expectEqual(ill_formed + 0xed, decode(true, "\xed\xa0\x80", 0).code);
-    try std.testing.expectEqual(ill_formed + 0xf4, decode(true, "\xf4\x90\x80\x80", 0).code);
+    try expect.equal(ill_formed + 0xc0, decode(true, "\xc0\xaf", 0).code);
+    try expect.equal(ill_formed + 0xed, decode(true, "\xed\xa0\x80", 0).code);
+    try expect.equal(ill_formed + 0xf4, decode(true, "\xf4\x90\x80\x80", 0).code);
 }
 
 /// Whether a string needs no scalar decoding or composition.

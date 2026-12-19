@@ -1,6 +1,7 @@
 //! The automaton against its two oracles: git's own `dowild` for the git
 //! dialects, and the naive backtracker for every dialect and case.
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const sweep = @import("../glob.zig");
 const dowild = @import("dowild.zig");
 const oracle = @import("oracle.zig");
@@ -126,8 +127,8 @@ test "a `.` separator is never a leading dot" {
         .{ "**", "." },
         .{ "**.", ".." },
     }) |row| {
-        try std.testing.expectEqual(Answer.yes, sweepAnswer(row[0], row[1], options));
-        try std.testing.expectEqual(Answer.yes, oracle.match(std.testing.allocator, row[0], row[1], options));
+        try expect.equal(Answer.yes, sweepAnswer(row[0], row[1], options));
+        try expect.equal(Answer.yes, oracle.match(std.testing.allocator, row[0], row[1], options));
     }
     try shake.check(std.testing.allocator, {}, dotSeparatorOne, .{ .cases = 4000 });
 }

@@ -2,6 +2,7 @@
 //! `first`, `last`, `all`, `ancestors` and `leadsTo`, with `dir_only` and
 //! both kinds of subject.
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const sweep = @import("../glob.zig");
 const gen = @import("gen.zig");
 const shake = @import("shakedown");
@@ -61,7 +62,7 @@ fn fixture(s: *shake.Source, count: usize, pieces: []const []const u8) !Fixture 
             error.InvalidPattern => continue,
             else => return err,
         };
-        try std.testing.expectEqual(patterns.items.len, index.raw());
+        try expect.equal(patterns.items.len, index.raw());
         try patterns.append(gpa, try .compile(gpa, pattern, options));
         try dir_only.append(gpa, entry.dir_only);
         try texts.print(gpa, "  {d}: \"{f}\" {any} dir_only={}\n", .{ index.raw(), std.zig.fmtString(pattern), options, entry.dir_only });
@@ -142,7 +143,7 @@ fn ancestorsAgree(f: *const Fixture, cache: *Set.Cache, text: []const u8, kind: 
             return error.TestUnexpectedResult;
         }
         // leadsTo on its own agrees with the pass.
-        try std.testing.expectEqual(want_leads, f.set.leadsTo(cache, prefix));
+        try expect.equal(want_leads, f.set.leadsTo(cache, prefix));
         if (whole) break;
         at = end + 1;
     }
@@ -212,12 +213,12 @@ test "gitignore lines through a set: the last match decides" {
     };
     for (cases) |case| {
         const ignored = if (set.last(&cache, case.path, case.kind)) |i| !negated[i.raw()] else false;
-        try std.testing.expectEqual(case.ignored, ignored);
+        try expect.equal(case.ignored, ignored);
     }
     // A file below an ignored directory: the parent decides first.
     var it = set.ancestors(&cache, "build/x/keep.log", .file);
     const top = it.next().?;
-    try std.testing.expectEqual(@as(usize, 5), top.end);
+    try expect.equal(@as(usize, 5), top.end);
     try std.testing.expect(top.last != null and !negated[top.last.?.raw()]);
 }
 
@@ -270,10 +271,10 @@ test "a set whose cache keeps clearing still answers within the bound" {
         defer want.deinit(gpa);
         for (patterns.items, 0..) |*p, i| if (p.matches(subject)) try want.append(gpa, .fromRaw(@intCast(i)));
         const last: ?Set.Index = if (want.items.len > 0) want.items[want.items.len - 1] else null;
-        try std.testing.expectEqual(last, set.last(&cache, subject, .file));
+        try expect.equal(last, set.last(&cache, subject, .file));
         out.clearRetainingCapacity();
         try set.all(gpa, &cache, subject, .file, &out);
-        try std.testing.expectEqualSlices(Set.Index, want.items, out.items);
+        try expect.equalSlices(Set.Index, want.items, out.items);
     }
     const stats = cache.stats();
     try std.testing.expect(stats.clears > 0);
@@ -336,7 +337,7 @@ test "an entry only the automaton reads keeps its reading out of the scan" {
     try std.testing.expect(braces.parts[0].scan == null);
     var cache: Set.Cache = try .init(gpa, &braces, .{});
     defer cache.deinit();
-    try std.testing.expectEqual(@as(?Set.Index, .fromRaw(1)), braces.last(&cache, "x/a.h", .file));
+    try expect.equal(@as(?Set.Index, .fromRaw(1)), braces.last(&cache, "x/a.h", .file));
 }
 
 test "a set takes a cache the size of its entries" {
@@ -345,8 +346,8 @@ test "a set takes a cache the size of its entries" {
     defer literal.deinit();
     var empty: Set.Cache = try .init(gpa, &literal, .{});
     defer empty.deinit();
-    try std.testing.expectEqual(@as(usize, 0), empty.parts[0].lazy.memory.len);
-    try std.testing.expectEqual(@as(?Set.Index, .fromRaw(2)), literal.last(&empty, "a/node_modules", .file));
+    try expect.equal(@as(usize, 0), empty.parts[0].lazy.memory.len);
+    try expect.equal(@as(?Set.Index, .fromRaw(2)), literal.last(&empty, "a/node_modules", .file));
     var it = literal.ancestors(&empty, "src/a/b.c", .file);
     try std.testing.expect(it.next().?.leads);
     // A dozen entries with an automaton: far less than the default capacity.
