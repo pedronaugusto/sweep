@@ -1,4 +1,5 @@
 {
+  "site": {"description": "Path globs and ignore rules for Zig: git-exact, linear time", "category": "system", "license": "MIT"},
   "policy": "family",
   "sources": [
     "src"
