@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-22
+
 ### Changed
 
 - A walk with `Options.ignore` asks the ignore stack only about the entries its pattern or set would return or enter.
