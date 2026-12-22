@@ -189,9 +189,13 @@ pub const Walk = struct {
             }
             const directory = kind == .directory;
             const entry: Entry = .{ .path = w.path.items, .kind = if (directory) .dir else .file };
-            if (w.options.ignore) |stack| if (stack.match(entry.path, entry.kind).excluded) continue;
             const matched = (!directory or !w.options.files_only) and w.matcher.matches(entry.path, entry.kind);
-            if (directory and w.matcher.leads(entry.path)) {
+            const leads = directory and w.matcher.leads(entry.path);
+            // The ignore files are asked only about what would be returned
+            // or entered.
+            if (!matched and !leads) continue;
+            if (w.options.ignore) |stack| if (stack.match(entry.path, entry.kind).excluded) continue;
+            if (leads) {
                 const child = frame.dir.borrow().openDir(io, item.name, .{ .iterate = true, .follow_symlinks = w.options.follow_symlinks }) catch |err| switch (input.noFollow(io, frame.dir.borrow().*, item.name, w.options.follow_symlinks, err)) {
                     error.FileNotFound, error.NotDir, error.SymLinkLoop => if (matched) return entry else continue,
                     else => return err,

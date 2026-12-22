@@ -6,6 +6,7 @@ const std = @import("std");
 const expect = @import("shakedown").expect;
 const ignore = @import("../ignore.zig");
 const walking = @import("../walk.zig");
+const scan = @import("../scan.zig");
 const Kind = @import("../set.zig").Kind;
 const gpa = std.testing.allocator;
 
@@ -382,6 +383,45 @@ test "a walk starting below a pattern's base reads the ignore files above it" {
     var none = try walking.expand(gpa, io, tmp.dir, .{ .pattern = &b }, .{ .files_only = true, .ignore = &stack });
     defer none.deinit();
     try expect.equal(0, none.items().len);
+}
+
+/// `x00*` to `x32*`: more lines than a set scans, each one the automaton's,
+/// so a question builds the states its path reaches.
+fn automatonLevel(stack: *ignore.Stack) !void {
+    var names: [scan.max_entries + 1][4]u8 = undefined;
+    var lines: [names.len][]const u8 = undefined;
+    for (&names, &lines, 0..) |*name, *text, i| text.* = try std.mem.print(name, "x{d:0>2}*", .{i});
+    try stack.addPatterns(&lines, .{ .group = .command_line, .source = "--exclude" });
+}
+
+test "a walk asks its ignore files only about what its pattern takes or enters" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    for (0..20) |i| {
+        var buf: [16]u8 = undefined;
+        try write(io, tmp.dir, try std.mem.print(&buf, "x{d:0>2}.h", .{i}), "");
+    }
+    try tmp.dir.createDirPath(io, "x32");
+    try write(io, tmp.dir, "wanted.c", "");
+    const glob = @import("../glob.zig");
+    var p: glob.Pattern = try .compile(gpa, "*.c", .{});
+    defer p.deinit();
+    var walked: ignore.Stack = .init(gpa, .{});
+    defer walked.deinit();
+    try automatonLevel(&walked);
+    var paths = try walking.expand(gpa, io, tmp.dir, .{ .pattern = &p }, .{ .ignore = &walked });
+    defer paths.deinit();
+    try expect.equal(1, paths.items().len);
+    try std.testing.expectEqualStrings("wanted.c", paths.items()[0].path);
+    // The states a stack builds asked about that one path alone.
+    var asked: ignore.Stack = .init(gpa, .{});
+    defer asked.deinit();
+    try automatonLevel(&asked);
+    try std.testing.expect(!asked.match("wanted.c", .file).excluded);
+    const states = asked.levels.items[0].cache.stats().states;
+    try std.testing.expect(states > 0);
+    try expect.equal(states, walked.levels.items[0].cache.stats().states);
 }
 
 test "a checker reads each directory's files once, and again after one failed" {
