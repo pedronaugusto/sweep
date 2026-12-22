@@ -212,7 +212,8 @@ pub const Stack = struct {
     }
 
     /// A level from an ignore file's text, by its line grammar
-    /// (`gitignore.parseLine`). The text is copied.
+    /// (`gitignore.parseLine`), a leading UTF-8 byte order mark passed over.
+    /// The text is copied.
     pub fn addText(s: *Stack, text: []const u8, place: Place) AddError!void {
         try s.addLevel(try s.gpa.dupe(u8, text), .lines, place);
     }
@@ -301,6 +302,12 @@ pub const Stack = struct {
         return .{ .line = line };
     }
 
+    /// A file's text after the UTF-8 byte order mark it may begin with: git's
+    /// `skip_utf8_bom`. One mark goes; any other is part of its line.
+    fn afterMark(text: []const u8) []const u8 {
+        return std.mem.cutPrefix(u8, text, "\xEF\xBB\xBF") orelse text;
+    }
+
     /// Takes `text`, whatever it returns.
     fn addLevel(s: *Stack, text: []u8, pieces: Pieces, place: Place) AddError!void {
         var text_owned = true;
@@ -309,7 +316,7 @@ pub const Stack = struct {
         defer origins.deinit(s.gpa);
         var builder: Set.Builder = .init(s.gpa);
         defer builder.deinit();
-        var lines = std.mem.splitScalar(u8, text, '\n');
+        var lines = std.mem.splitScalar(u8, afterMark(text), '\n');
         var at: usize = 0;
         var number: u32 = 0;
         while (pieces.next(&at, &lines)) |raw| {

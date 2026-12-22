@@ -18,7 +18,9 @@ pub const Line = struct {
 };
 
 /// Reads one line (without its line feed; a trailing CR goes too), or null
-/// for a blank line, a comment, or a line that leaves no pattern.
+/// for a blank line, a comment, or a line that leaves no pattern. A byte order
+/// mark is part of the line: a caller that splits a file itself passes over the
+/// one the file may begin with, as `ignore.Stack` does.
 pub fn parseLine(line_in: []const u8) ?Line {
     var line = line_in;
     if (line.len > 0 and line[line.len - 1] == '\r') line = line[0 .. line.len - 1];

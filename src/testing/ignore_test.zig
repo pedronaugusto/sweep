@@ -710,6 +710,73 @@ test "an origin's text is the line as git check-ignore -v names it: no CR, no tr
     }
 }
 
+test "a byte order mark a file begins with is no part of its first line" {
+    const mark = "\xEF\xBB\xBF";
+    const Case = struct { text: []const u8, path: []const u8, want: ?[]const u8, excluded: bool };
+    // git 2.56.1's `check-ignore -v -n` for each file and path.
+    for ([_]Case{
+        .{ .text = mark ++ "one\ntwo\n", .path = "one", .want = ".gitignore:1:one", .excluded = true },
+        .{ .text = mark ++ "one\ntwo\n", .path = mark ++ "one", .want = null, .excluded = false },
+        .{ .text = mark ++ "one\ntwo\n", .path = "two", .want = ".gitignore:2:two", .excluded = true },
+        // Only at the very start: a mark further on is part of its pattern.
+        .{ .text = "one\n" ++ mark ++ "two\n", .path = "two", .want = null, .excluded = false },
+        .{ .text = "one\n" ++ mark ++ "two\n", .path = mark ++ "two", .want = ".gitignore:2:" ++ mark ++ "two", .excluded = true },
+        .{ .text = "a" ++ mark ++ "b\n", .path = "ab", .want = null, .excluded = false },
+        .{ .text = "a" ++ mark ++ "b\n", .path = "a" ++ mark ++ "b", .want = ".gitignore:1:a" ++ mark ++ "b", .excluded = true },
+        // Only once.
+        .{ .text = mark ++ mark ++ "one\n", .path = "one", .want = null, .excluded = false },
+        .{ .text = mark ++ mark ++ "one\n", .path = mark ++ "one", .want = ".gitignore:1:" ++ mark ++ "one", .excluded = true },
+        // The line after it is read as any other: a comment, a negation.
+        .{ .text = mark ++ "#c\ntwo\n", .path = mark ++ "#c", .want = null, .excluded = false },
+        .{ .text = mark ++ "#c\ntwo\n", .path = "two", .want = ".gitignore:2:two", .excluded = true },
+        .{ .text = mark ++ "!keep\n", .path = "keep", .want = ".gitignore:1:!keep", .excluded = false },
+        .{ .text = mark ++ "!keep\n", .path = mark ++ "!keep", .want = null, .excluded = false },
+    }) |case| {
+        const io = std.testing.io;
+        var tmp = std.testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try write(io, tmp.dir, ".gitignore", case.text);
+        var c: ignore.Checker = .init(.init(gpa, .{}), tmp.dir);
+        defer c.deinit();
+        errdefer std.debug.print("text {s}\n", .{case.text});
+        try expectOrigin(&c, case.path, .file, case.want, case.excluded);
+    }
+    // A file that is only a mark has no pattern, so it makes no level.
+    for ([_][]const u8{ mark, mark ++ "\n" }) |text| {
+        var s: ignore.Stack = .init(gpa, .{});
+        defer s.deinit();
+        try s.addText(text, .{ .group = .directory, .source = ".gitignore" });
+        try expect.equal(0, s.levels.items.len);
+        try std.testing.expect(!s.match(mark, .file).excluded);
+    }
+}
+
+test "a byte order mark is passed over in every rule file, and kept in a caller's pattern" {
+    const mark = "\xEF\xBB\xBF";
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try write(io, tmp.dir, "global-excludes", mark ++ "globalone\n");
+    try write(io, tmp.dir, ".git/info/exclude", mark ++ "per-repo\n");
+    try write(io, tmp.dir, ".gitignore", mark ++ "one\n");
+    try write(io, tmp.dir, "a/.ignore", mark ++ "two\n");
+    var stack: ignore.Stack = .init(gpa, .{ .file_names = &.{ ".gitignore", ".ignore" } });
+    {
+        errdefer stack.deinit();
+        try stack.addFile(io, tmp.dir, "global-excludes", .{ .group = .file, .source = "global-excludes" }, .follow);
+        try stack.addFile(io, tmp.dir, ".git/info/exclude", .{ .group = .file, .source = ".git/info/exclude" }, .follow);
+        try stack.addPatterns(&.{mark ++ "given"}, .{ .group = .command_line, .source = "--exclude" });
+    }
+    var c: ignore.Checker = .init(stack, tmp.dir);
+    defer c.deinit();
+    try expectOrigin(&c, "globalone", .file, "global-excludes:1:globalone", true);
+    try expectOrigin(&c, "per-repo", .file, ".git/info/exclude:1:per-repo", true);
+    try expectOrigin(&c, "one", .file, ".gitignore:1:one", true);
+    try expectOrigin(&c, "a/two", .file, "a/.ignore:1:two", true);
+    try expectOrigin(&c, "given", .file, null, false);
+    try expectOrigin(&c, mark ++ "given", .file, "--exclude:1:" ++ mark ++ "given", true);
+}
+
 test "a file whose level runs out of memory is freed once, whichever allocation fails" {
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});

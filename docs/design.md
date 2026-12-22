@@ -108,6 +108,9 @@ or found absent, so a failed question asks again.
   files follow theirs. A file that cannot be read fails, or under
   `Unreadable.skip` counts as absent and is listed in `Stack.skipped` with its
   reason, as git warns and goes on. Nothing is dropped silently.
+- A UTF-8 byte order mark at the start of a file's text is passed over, as git's
+  `skip_utf8_bom` does; one anywhere else, or in a pattern a caller gives, is
+  part of the pattern.
 - A line sweep refuses as `InvalidPattern` is left out of its level: git's
   wildmatch aborts on it, so it never matches there either.
 - No repository discovery and no directories above the root: a caller that

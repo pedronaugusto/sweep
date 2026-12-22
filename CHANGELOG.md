@@ -13,6 +13,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A walk with `Options.ignore` allocates less for each ignore file it meets: one a set scans, at most 32 plain patterns, is held as the entries the walk asks one by one, with no hash tables, automaton or DFA cache beside them.
 - A `Set` query hashes only the bytes its hash tables are looked up by: none when every entry is the automaton's, and the last component alone when the tables hold base names and extensions.
 
+### Fixed
+
+- An ignore file that begins with a UTF-8 byte order mark keeps its first pattern, as in git: the mark was read as part of it, so that line matched nothing.
+
 ## [0.4.4] - 2026-12-20
 
 ### Changed
