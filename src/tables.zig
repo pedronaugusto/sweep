@@ -5,10 +5,13 @@ const std = @import("std");
 const unit = @import("unit.zig");
 const program_mod = @import("program.zig");
 const strategy_mod = @import("strategy.zig");
+const builtin = @import("builtin");
 
 const Allocator = std.mem.Allocator;
 const Reading = program_mod.Reading;
 const Strategy = strategy_mod.Strategy;
+/// A probe's rolls are counted where this module's own mode checks safety.
+const runtime_safety = builtin.optimize.runtimeSafety();
 
 /// Whether a set can hash `s` rather than put it in its automaton.
 pub fn hashable(s: Strategy, reading: Reading) bool {
@@ -261,6 +264,7 @@ pub const Strategies = struct {
         if (startsWithAny(s.prefix_sorted, reading, dir, sep)) return true;
         if (startsWithAny(s.component_sorted, reading, dir, sep)) return true;
         const sep_byte = sep orelse return false;
+        if (s.prefix.isEmpty()) return false;
         // A prefix key that `dir` and its separator start with.
         var h: u64 = 0;
         for (dir, 0..) |b, i| {
@@ -271,8 +275,9 @@ pub const Strategies = struct {
         return s.prefixWithSep(reading, roll(h, sep_byte), dir, sep_byte);
     }
 
+    /// Whether `dir ++ sep`, whose hash is `h`, is a prefix key; there is
+    /// at least one.
     fn prefixWithSep(s: *const Strategies, reading: Reading, h: u64, dir: []const u8, sep: u8) bool {
-        if (s.prefix.isEmpty()) return false;
         var slot = s.prefix.home(h);
         const t = &s.prefix;
         while (t.slots[slot].run != Table.empty_run) : (slot = (slot + 1) & (t.slots.len - 1)) {
@@ -334,7 +339,7 @@ fn sortedKeys(gpa: Allocator, t: Table) Allocator.Error![][]const u8 {
 }
 
 /// Hashes rolled along a subject: the whole prefix, its last component and
-/// the last component's extension.
+/// the last component's extension, each only when a table is looked up by it.
 pub const Probe = struct {
     full: u64 = 0,
     component: u64 = 0,
@@ -342,34 +347,51 @@ pub const Probe = struct {
     has_dot: bool = false,
     component_start: usize = 0,
     at: usize = 0,
+    /// Bytes rolled, one for each hash a byte went into, counted in safe
+    /// builds.
+    rolls: u64 = 0,
 
     /// Rolls the hashes over `subject[at..to]`, offering prefix entries at
     /// each separator.
     pub fn feed(p: *Probe, s: *const Strategies, subject: []const u8, to: usize, reading: Reading, acc: anytype, component_acc: anytype) void {
         const sep: ?u8 = if (reading.separator) |_| strategy_mod.separatorByte(reading) else null;
+        if (!s.exact.isEmpty() or !s.prefix.isEmpty() or !s.component_prefix.isEmpty()) p.feedFull(s, subject, to, reading, sep, acc, component_acc);
+        if (!s.basename.isEmpty() or !s.extension.isEmpty()) p.feedComponent(subject, to, reading, sep);
+        p.at = to;
+    }
+
+    fn feedFull(p: *Probe, s: *const Strategies, subject: []const u8, to: usize, reading: Reading, sep: ?u8, acc: anytype, component_acc: anytype) void {
         const last_sep = if (!s.component_prefix.isEmpty()) (if (sep) |c| std.mem.findScalarLast(u8, subject[0..to], c) else null) else null;
         if (p.at == 0 and last_sep == null) if (s.component_prefix.find(reading, 0, "")) |run| component_acc.offerRun(run);
-        while (p.at < to) : (p.at += 1) {
-            const b = subject[p.at];
+        for (subject[p.at..to], p.at..) |b, i| {
+            p.full = roll(p.full, canonical(reading, b));
+            if (!s.component_prefix.isEmpty() and (last_sep == null or i >= last_sep.?))
+                if (s.component_prefix.find(reading, p.full, subject[0 .. i + 1])) |run| component_acc.offerRun(run);
+            if (sep != null and b == sep.?) if (s.prefix.find(reading, p.full, subject[0 .. i + 1])) |run| acc.offerRun(run);
+        }
+        if (runtime_safety) p.rolls += to - p.at;
+    }
+
+    /// Only the last component of `subject[0..to]` is looked up, so the
+    /// bytes before its separator are passed over.
+    fn feedComponent(p: *Probe, subject: []const u8, to: usize, reading: Reading, sep: ?u8) void {
+        var from = p.at;
+        if (sep) |c| if (std.mem.findScalarLast(u8, subject[p.at..to], c)) |i| {
+            from = p.at + i + 1;
+            p.component = 0;
+            p.extension = 0;
+            p.has_dot = false;
+            p.component_start = from;
+        };
+        for (subject[from..to]) |b| {
             const c = canonical(reading, b);
-            p.full = roll(p.full, c);
-            if (!s.component_prefix.isEmpty() and (last_sep == null or p.at >= last_sep.?))
-                if (s.component_prefix.find(reading, p.full, subject[0 .. p.at + 1])) |run| component_acc.offerRun(run);
-            if (sep != null and b == sep.?) {
-                if (s.prefix.find(reading, p.full, subject[0 .. p.at + 1])) |run| acc.offerRun(run);
-                p.component = 0;
-                p.extension = 0;
-                p.has_dot = false;
-                p.component_start = p.at + 1;
-            } else if (b == '.') {
-                p.component = roll(p.component, c);
+            p.component = roll(p.component, c);
+            if (b == '.') {
                 p.extension = 0;
                 p.has_dot = true;
-            } else {
-                p.component = roll(p.component, c);
-                p.extension = roll(p.extension, c);
-            }
+            } else p.extension = roll(p.extension, c);
         }
+        if (runtime_safety) p.rolls += 2 * (to - from);
     }
 
     /// Offers the entries the prefix `subject[0..end]` matches as a whole,
