@@ -9,6 +9,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - A walk with `Options.ignore` asks the ignore stack only about the entries its pattern or set would return or enter.
+- `ignore.Stack.matchPath`, and so an `ignore.Checker`, asks only the levels at and above a path's directory, whatever the number of directories read.
 
 ## [0.4.4] - 2026-12-20
 

@@ -443,6 +443,31 @@ test "a checker reads each directory's files once, and again after one failed" {
     try std.testing.expect((try c.match(io, "c/x.log", .file)).excluded);
 }
 
+test "a checker asks the levels above a path, however many it has read" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try write(io, tmp.dir, ".gitignore", "*.o\n");
+    var c: ignore.Checker = .init(.init(gpa, .{}), tmp.dir);
+    defer c.deinit();
+    var buf: [32]u8 = undefined;
+    for (0..40) |i| {
+        try write(io, tmp.dir, try std.mem.print(&buf, "d{d}/.gitignore", .{i}), "*.log\n");
+        try std.testing.expect(!(try c.match(io, try std.mem.print(&buf, "d{d}/x.c", .{i}), .file)).excluded);
+    }
+    try expect.equal(41, c.stack.levels.items.len);
+    // A pass a question never starts still stands on this subject.
+    for (c.stack.levels.items) |*level| level.walking = .{ .set = &level.set, .cache = &level.cache, .subject = "unasked", .kind = .file };
+    try std.testing.expect((try c.match(io, "d7/x.log", .file)).excluded);
+    var asked: usize = 0;
+    for (c.stack.levels.items) |*level| {
+        const unasked = if (level.walking) |pass| std.mem.eql(u8, pass.subject, "unasked") else false;
+        asked += @intFromBool(!unasked);
+    }
+    // The root's and d7's.
+    try expect.equal(2, asked);
+}
+
 test "a checker hands its stack back with every level it read, the caller's first" {
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});
@@ -527,7 +552,9 @@ fn stackAgainstGit(_: void, c: *shake.Case) anyerror!void {
     var stack: ignore.Stack = .init(gpa, .{ .case = if (fold) .ascii_git else .sensitive });
     defer stack.deinit();
     var names: [6][2]u8 = undefined;
+    var marks: [6]ignore.Mark = undefined;
     for (levels[0..count], 0..) |*level, l| {
+        marks[l] = stack.mark();
         const n = 1 + gen.index(s, 4);
         for (pattern_lists[l][0..n], pattern_bufs[l][0..n]) |*p, *buf| p.* = gen.string(s, buf, &gen.git_pattern);
         level.* = .{ .group = @fromBackingInt(@intCast(gen.index(s, 3))), .base = bases[gen.index(s, bases.len)], .patterns = pattern_lists[l][0..n] };
@@ -547,7 +574,16 @@ fn stackAgainstGit(_: void, c: *shake.Case) anyerror!void {
     }
     const path = path_buf[0..len];
     const kind: Kind = if (gen.oneIn(s, 2)) .dir else .file;
-    const want = modelPath(levels[0..count], path, kind, fold);
+    try decidesAsGit(&stack, levels[0..count], path, kind, fold);
+    if (count == 0) return;
+    // Popped back, it decides by the levels that are left.
+    const left = gen.index(s, count);
+    stack.popTo(marks[left]);
+    try decidesAsGit(&stack, levels[0..left], path, kind, fold);
+}
+
+fn decidesAsGit(stack: *ignore.Stack, levels: []const ModelLevel, path: []const u8, kind: Kind, fold: bool) !void {
+    const want = modelPath(levels, path, kind, fold);
     const got = stack.matchPath(path, kind);
     const agree = if (want) |hit| blk: {
         const by = got.by orelse break :blk false;
@@ -555,7 +591,7 @@ fn stackAgainstGit(_: void, c: *shake.Case) anyerror!void {
     } else got.by == null and !got.excluded;
     if (!agree) {
         std.debug.print("path {s} ({t}, fold {}): git {any}, stack {any}\n", .{ path, kind, fold, want, got });
-        for (levels[0..count]) |level| std.debug.print("  {t} '{s}': {any}\n", .{ level.group, level.base, level.patterns });
+        for (levels) |level| std.debug.print("  {t} '{s}': {any}\n", .{ level.group, level.base, level.patterns });
         return error.TestUnexpectedResult;
     }
 }

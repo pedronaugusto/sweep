@@ -119,6 +119,13 @@ pub const Stack = struct {
     options: Options,
     /// Private: the levels, in the order added.
     levels: std.ArrayList(Level) = .empty,
+    /// Private: the last level added at the root; `Level.before` leads to
+    /// the others there.
+    root: ?usize = null,
+    /// Private: the last level added at each other base. The bases are in
+    /// the order they came, and a key borrows from its base's first level,
+    /// so the last key goes as that level is dropped.
+    bases: std.array_hash_map.String(usize) = .empty,
     /// Private: files read as absent under `Unreadable.skip`.
     skips: std.ArrayList(Skipped) = .empty,
 
@@ -135,8 +142,12 @@ pub const Stack = struct {
         origins: []Origin,
         set: Set,
         cache: Set.Cache,
+        /// The level added before this one at the same base.
+        before: ?usize,
         /// Where a `matchPath` pass stands.
         walking: ?Set.Ancestors = null,
+        /// The next level that pass asks.
+        next: ?usize = null,
 
         fn deinit(level: *Level, gpa: Allocator) void {
             level.cache.deinit();
@@ -158,6 +169,7 @@ pub const Stack = struct {
     pub fn deinit(s: *Stack) void {
         s.popTo(@fromBackingInt(@intCast(0)));
         s.levels.deinit(s.gpa);
+        s.bases.deinit(s.gpa);
         for (s.skips.items) |entry| s.gpa.free(entry.source);
         s.skips.deinit(s.gpa);
         s.* = undefined;
@@ -172,6 +184,11 @@ pub const Stack = struct {
     pub fn popTo(s: *Stack, at: Mark) void {
         while (s.levels.items.len > @backingInt(at)) {
             var level = s.levels.pop().?;
+            if (level.base.len == 0) {
+                s.root = level.before;
+            } else if (level.before) |before| {
+                s.bases.getPtr(level.base).?.* = before;
+            } else _ = s.bases.pop();
             level.deinit(s.gpa);
         }
     }
@@ -304,6 +321,7 @@ pub const Stack = struct {
         if (origins.items.len == 0) return;
 
         try s.levels.ensureUnusedCapacity(s.gpa, 1);
+        if (place.base.len > 0) try s.bases.ensureUnusedCapacity(s.gpa, 1);
         const base = try s.gpa.dupe(u8, place.base);
         errdefer s.gpa.free(base);
         const source = try s.gpa.dupe(u8, place.source);
@@ -328,8 +346,23 @@ pub const Stack = struct {
             .origins = owned_origins,
             .set = compiled,
             .cache = cache,
+            .before = s.link(base, s.levels.items.len),
         });
         text_owned = false;
+    }
+
+    /// Makes the level about to stand at `at` the last of its `base`, for
+    /// which there is room, and returns the one that was.
+    fn link(s: *Stack, base: []const u8, at: usize) ?usize {
+        if (base.len == 0) {
+            const before = s.root;
+            s.root = at;
+            return before;
+        }
+        const held = s.bases.getOrPutAssumeCapacity(base);
+        const before = if (held.found_existing) held.value_ptr.* else null;
+        held.value_ptr.* = at;
+        return before;
     }
 
     /// Whether `path` is excluded, by the path alone: its parents are a
@@ -345,29 +378,45 @@ pub const Stack = struct {
         return s.decision(best);
     }
 
-    /// Whether `path` is excluded, its parents considered, each level read
-    /// once over the path: an excluded parent decides, and a negation below
-    /// it brings nothing back.
+    /// Whether `path` is excluded, its parents considered, each level above
+    /// it read once over the path: an excluded parent decides, and a
+    /// negation below it brings nothing back.
     pub fn matchPath(s: *Stack, path: []const u8, kind: Kind) Match {
-        for (s.levels.items) |*level| {
-            level.walking = if (below(level.base, path)) |relative| level.set.ancestors(&level.cache, relative, kind) else null;
-        }
+        // The levels at and above the directory reached, linked by `next`.
+        var asked = s.begin(null, s.root, path, kind);
         var at: usize = 0;
         while (true) {
             const slash = std.mem.findScalarPos(u8, path, at, '/');
             const end = slash orelse path.len;
             var best: ?Found = null;
-            for (s.levels.items, 0..) |*level, i| {
-                if (below(level.base, path[0..end]) == null) continue;
-                const walking = &(level.walking orelse continue);
-                const step = walking.next() orelse continue;
+            var following = asked;
+            while (following) |i| {
+                const level = &s.levels.items[i];
+                following = level.next;
+                const step = level.walking.?.next() orelse continue;
                 const hit = step.last orelse continue;
                 best = Found.better(best, .{ .level = i, .group = level.group, .entry = hit.raw() });
             }
             const decided = s.decision(best);
             if (decided.excluded or slash == null) return decided;
-            at = slash.? + 1;
+            at = end + 1;
+            if (end > 0 and s.bases.count() > 0) asked = s.begin(asked, s.bases.get(path[0..end]), path[at..], kind);
         }
+    }
+
+    /// Starts a pass over `relative` on the levels of one base, `last` the
+    /// last of them, and returns them linked ahead of those already `asked`.
+    fn begin(s: *Stack, asked: ?usize, last: ?usize, relative: []const u8, kind: Kind) ?usize {
+        var head = asked;
+        var added = last;
+        while (added) |i| {
+            const level = &s.levels.items[i];
+            level.walking = level.set.ancestors(&level.cache, relative, kind);
+            level.next = head;
+            head = i;
+            added = level.before;
+        }
+        return head;
     }
 
     const Found = struct {
@@ -375,11 +424,12 @@ pub const Stack = struct {
         group: Group,
         entry: u32,
 
-        /// Levels are offered in the order added, so a later one of the
-        /// same group or any of a higher group wins.
+        /// A higher group wins, and within a group the level added later,
+        /// in whatever order they are offered.
         fn better(best: ?Found, next: Found) Found {
             const held = best orelse return next;
-            return if (@backingInt(next.group) >= @backingInt(held.group)) next else held;
+            if (next.group == held.group) return if (next.level > held.level) next else held;
+            return if (@backingInt(next.group) > @backingInt(held.group)) next else held;
         }
     };
 

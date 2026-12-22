@@ -81,8 +81,9 @@ within a group the later level wins, so a deeper directory overrides a
 shallower one; within a level the last matching line wins.
 
 `match(path, kind)` decides a path alone, its parents left to a walk.
-`matchPath` advances each level once over the path (`Set.ancestors`): an
-excluded parent decides, and a `dir/*` parent is not excluded. Both return a
+`matchPath` finds the levels of each directory above the path by their base and
+advances each once over the path (`Set.ancestors`): an excluded parent decides,
+and a `dir/*` parent is not excluded. Both return a
 `Match` whose `Origin` (source, one-based line, the line as `check-ignore -v`
 prints it, `negated`) names the line that decided. `mark` and `popTo` drop a
 directory's levels as a walk leaves it. `Checker` answers one path at a time
