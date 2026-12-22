@@ -12,6 +12,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `ignore.Stack.matchPath`, and so an `ignore.Checker`, asks only the levels at and above a path's directory, whatever the number of directories read.
 - A walk with `Options.ignore` allocates less for each ignore file it meets: one a set scans, at most 32 plain patterns, is held as the entries the walk asks one by one, with no hash tables, automaton or DFA cache beside them.
 - A `Set` query hashes only the bytes its hash tables are looked up by: none when every entry is the automaton's, and the last component alone when the tables hold base names and extensions.
+- Development on shakedown 0.8.2.
 
 ### Fixed
 
