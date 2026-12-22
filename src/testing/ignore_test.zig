@@ -356,6 +356,50 @@ test "a walk drops a directory's levels as it leaves it" {
     try expect.equal(before, stack.mark());
 }
 
+/// What a level holds to answer about a path's prefixes: table slots,
+/// automaton nodes and bytes of DFA cache.
+fn heldForPrefixes(level: anytype) usize {
+    var held: usize = 0;
+    for (level.set.parts, level.cache.parts) |*part, *cache| {
+        const tables = &part.strategies;
+        for ([_]usize{ tables.exact.slots.len, tables.basename.slots.len, tables.extension.slots.len, tables.prefix.slots.len, tables.component_prefix.slots.len, tables.suffixes.len }) |n| held += n;
+        held += part.automaton.nodes.len + cache.lazy.memory.len;
+    }
+    return held;
+}
+
+test "a walk builds of a directory's ignore file what its entries are asked with" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try write(io, tmp.dir, ".gitignore", "*.o\nbuild/\n/root.txt\nnode_modules\n!keep.o\ntmp*\n");
+    // Every growth an allocation, so both stacks are counted alike.
+    var no_resize: shake.alloc.NoResize = .init(gpa);
+    var added_counts: std.testing.FailingAllocator = .init(no_resize.allocator(), .{});
+    var added: ignore.Stack = .init(added_counts.allocator(), .{});
+    defer added.deinit();
+    try added.addDirectory(io, tmp.dir, "");
+    try std.testing.expect(heldForPrefixes(&added.levels.items[0]) > 0);
+
+    var entered_counts: std.testing.FailingAllocator = .init(no_resize.allocator(), .{});
+    var entered: ignore.Stack = .init(entered_counts.allocator(), .{});
+    defer entered.deinit();
+    var walk: walking.Walk = try .open(gpa, io, tmp.dir, .everything, .{ .ignore = &entered });
+    defer walk.deinit(io);
+    try expect.equal(1, entered.levels.items.len);
+    try expect.equal(0, heldForPrefixes(&entered.levels.items[0]));
+    try std.testing.expect(entered_counts.allocations < added_counts.allocations);
+    // The smallest DFA cache alone is 8 KiB.
+    try std.testing.expect(entered_counts.allocated_bytes + 8 * 1024 <= added_counts.allocated_bytes);
+    // Both decide alike, a path's parents considered or not.
+    for ([_][]const u8{ "a.o", "keep.o", "x/keep.o", "root.txt", "x/root.txt", "build", "build/keep.o", "x/build/a", "tmp1", "x/tmp1/keep.o", "a.c", "x/", "/a.o", "" }) |path| {
+        for ([_]Kind{ .file, .dir }) |kind| {
+            try expect.equal(added.match(path, kind).excluded, entered.match(path, kind).excluded);
+            try expect.equal(added.matchPath(path, kind).excluded, entered.matchPath(path, kind).excluded);
+        }
+    }
+}
+
 test "a walk starting below a pattern's base reads the ignore files above it" {
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});
@@ -559,6 +603,8 @@ fn stackAgainstGit(_: void, c: *shake.Case) anyerror!void {
         for (pattern_lists[l][0..n], pattern_bufs[l][0..n]) |*p, *buf| p.* = gen.string(s, buf, &gen.git_pattern);
         level.* = .{ .group = @fromBackingInt(@intCast(gen.index(s, 3))), .base = bases[gen.index(s, bases.len)], .patterns = pattern_lists[l][0..n] };
         names[l] = .{ 'L', '0' + @as(u8, @intCast(l)) };
+        // As a caller adds it, or as a walk does.
+        stack.walked = gen.oneIn(s, 2);
         try stack.addPatterns(level.patterns, .{ .group = level.group, .base = level.base, .source = &names[l] });
     }
     var path_buf: [32]u8 = undefined;

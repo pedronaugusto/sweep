@@ -147,6 +147,10 @@ pub const Builder = struct {
     /// Builds the set from the entries added, which it takes: the builder
     /// is empty afterwards. The set is immutable and shareable.
     pub fn build(b: *Builder) BuildError!Set {
+        return b.buildFor(.prefixes);
+    }
+
+    fn buildFor(b: *Builder, asked: Asked) BuildError!Set {
         const gpa = b.gpa;
         defer {
             for (b.entries.items) |e| e.free(gpa);
@@ -170,13 +174,27 @@ pub const Builder = struct {
                 if (p.reading.eql(e.reading)) break;
             } else {
                 try parts.ensureUnusedCapacity(gpa, 1);
-                parts.appendAssumeCapacity(try Part.build(gpa, entries, e.reading));
+                parts.appendAssumeCapacity(try Part.build(gpa, entries, e.reading, asked));
             }
         }
         set.parts = try parts.toOwnedSlice(gpa);
         return set;
     }
 };
+
+/// What a set will be asked.
+const Asked = enum {
+    /// Whole subjects: `any`, `first`, `last` and `all`.
+    whole,
+    /// Those, and a subject's prefixes: `ancestors` and `leadsTo`.
+    prefixes,
+};
+
+/// `Builder.build` for a set never asked `ancestors` or `leadsTo`, whose
+/// answers it does not hold: a reading that is scanned is its scan alone.
+pub fn buildWhole(b: *Builder) BuildError!Set {
+    return b.buildFor(.whole);
+}
 
 /// Entries a set holds at most.
 pub const max_entries = 1 << 26;
@@ -491,15 +509,17 @@ pub const Part = struct {
     /// The entries asked one at a time, when there are few enough, in place of the tables and the DFA for `run`.
     scan: ?scan_mod.Scan = null,
 
-    fn build(gpa: Allocator, entries: []const Builder.Stored, reading: program_mod.Reading) BuildError!Part {
+    fn build(gpa: Allocator, entries: []const Builder.Stored, reading: program_mod.Reading, asked: Asked) BuildError!Part {
+        var scan: ?scan_mod.Scan = try scan_mod.Scan.build(gpa, entries, reading);
+        errdefer if (scan) |*held| held.deinit(gpa);
+        if (asked == .whole and scan != null) return .{ .reading = reading, .strategies = .{}, .automaton = .{ .reading = reading }, .scan = scan };
         var strategies: tables.Strategies = try .build(gpa, entries, reading);
         errdefer strategies.deinit(gpa);
         var automaton: lazy.Automaton = try .build(gpa, entries, reading);
         errdefer automaton.deinit(gpa);
-        var part: Part = .{ .reading = reading, .strategies = strategies, .automaton = automaton };
+        var part: Part = .{ .reading = reading, .strategies = strategies, .automaton = automaton, .scan = scan };
         // A scan answers `run` alone, so the single entry fast path is not needed.
-        part.scan = try scan_mod.Scan.build(gpa, entries, reading);
-        if (part.scan != null) return part;
+        if (scan != null) return part;
         var only: ?usize = null;
         for (entries, 0..) |entry, index| if (entry.reading.eql(reading) and !entry.hashed) {
             if (only != null) return part;

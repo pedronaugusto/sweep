@@ -94,6 +94,10 @@ or found absent, so a failed question asks again.
 
 - One `Set` per level, not one for the stack: a walk pushes and pops levels,
   and a single set would be rebuilt at every directory.
+- A walk asks `match` alone while its levels stand, so a level it adds holds no
+  tables, automaton or DFA cache where the scan answers (`set.buildWhole`);
+  `matchPath` asks such a level about each prefix as a path of its own. Every
+  other level is built for both.
 - Each level owns its cache, and one thread asks a stack at a time; another
   thread builds its own. A shared, locked stack would serialize every question.
 - Paths are `/`-separated and relative to the stack's root; a level's patterns

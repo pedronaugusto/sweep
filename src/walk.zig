@@ -229,12 +229,16 @@ pub const Walk = struct {
         frame.* = .{ .dir = .init(dir), .iterator = dir.iterate(), .prefix = prefix, .canonical = canonical, .mark = mark };
         w.frames.appendAssumeCapacity(frame);
         held = true;
-        if (w.options.ignore) |stack| stack.addDirectory(io, dir, w.path.items[0..prefix]) catch |err| {
-            // A directory whose files could not all be read is not walked:
-            // its entries would be decided without a level.
-            w.pop(io);
-            return err;
-        };
+        if (w.options.ignore) |stack| {
+            stack.walked = true;
+            defer stack.walked = false;
+            stack.addDirectory(io, dir, w.path.items[0..prefix]) catch |err| {
+                // A directory whose files could not all be read is not
+                // walked: its entries would be decided without a level.
+                w.pop(io);
+                return err;
+            };
+        }
         return true;
     }
     fn pop(w: *Walk, io: Io) void {

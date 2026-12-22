@@ -126,6 +126,9 @@ pub const Stack = struct {
     /// the order they came, and a key borrows from its base's first level,
     /// so the last key goes as that level is dropped.
     bases: std.array_hash_map.String(usize) = .empty,
+    /// Private: whether the levels being added are a walk's, which asks
+    /// `match` alone while they stand.
+    walked: bool = false,
     /// Private: files read as absent under `Unreadable.skip`.
     skips: std.ArrayList(Skipped) = .empty,
 
@@ -142,9 +145,12 @@ pub const Stack = struct {
         origins: []Origin,
         set: Set,
         cache: Set.Cache,
+        /// The set was built to be asked whole paths alone.
+        walked: bool,
         /// The level added before this one at the same base.
         before: ?usize,
-        /// Where a `matchPath` pass stands.
+        /// Where a `matchPath` pass stands; null when each prefix is asked
+        /// as a path of its own.
         walking: ?Set.Ancestors = null,
         /// The next level that pass asks.
         next: ?usize = null,
@@ -157,6 +163,13 @@ pub const Stack = struct {
             gpa.free(level.source);
             gpa.free(level.base);
             level.* = undefined;
+        }
+
+        /// The last line that matches `path`, the next directory of a
+        /// `matchPath` pass or its whole path.
+        fn step(level: *Level, path: []const u8, kind: Kind) ?Set.Index {
+            if (level.walking) |*walking| return (walking.next() orelse return null).last;
+            return level.set.last(&level.cache, below(level.base, path) orelse return null, kind);
         }
     };
 
@@ -329,7 +342,8 @@ pub const Stack = struct {
         for (origins.items) |*origin| origin.source = source;
         const owned_origins = try origins.toOwnedSlice(s.gpa);
         errdefer s.gpa.free(owned_origins);
-        var compiled = builder.build() catch |err| switch (err) {
+        const built = if (s.walked) set_mod.buildWhole(&builder) else builder.build();
+        var compiled = built catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.PatternTooLong => return error.PatternTooLong,
         };
@@ -346,6 +360,7 @@ pub const Stack = struct {
             .origins = owned_origins,
             .set = compiled,
             .cache = cache,
+            .walked = s.walked,
             .before = s.link(base, s.levels.items.len),
         });
         text_owned = false;
@@ -393,8 +408,7 @@ pub const Stack = struct {
             while (following) |i| {
                 const level = &s.levels.items[i];
                 following = level.next;
-                const step = level.walking.?.next() orelse continue;
-                const hit = step.last orelse continue;
+                const hit = level.step(path[0..end], if (slash == null) kind else .dir) orelse continue;
                 best = Found.better(best, .{ .level = i, .group = level.group, .entry = hit.raw() });
             }
             const decided = s.decision(best);
@@ -411,7 +425,7 @@ pub const Stack = struct {
         var added = last;
         while (added) |i| {
             const level = &s.levels.items[i];
-            level.walking = level.set.ancestors(&level.cache, relative, kind);
+            level.walking = if (level.walked) null else level.set.ancestors(&level.cache, relative, kind);
             level.next = head;
             head = i;
             added = level.before;

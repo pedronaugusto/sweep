@@ -10,6 +10,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - A walk with `Options.ignore` asks the ignore stack only about the entries its pattern or set would return or enter.
 - `ignore.Stack.matchPath`, and so an `ignore.Checker`, asks only the levels at and above a path's directory, whatever the number of directories read.
+- A walk with `Options.ignore` allocates less for each ignore file it meets: one of at most 32 patterns is held as the entries the walk asks one by one, with no hash tables, automaton or DFA cache beside them.
 
 ## [0.4.4] - 2026-12-20
 
