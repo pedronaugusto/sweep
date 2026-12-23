@@ -238,7 +238,9 @@ const Parser = struct {
             return start + 2;
         }
         var it: normal.Iterator = .init(p.pattern[start..end], p.options.syntax.escape);
-        while (it.next()) |cp| try p.literal(cp, p.options.case == .ascii_git and p.pattern[start] == '\\');
+        // An escape is its own scalar's: what `literal` asks it of, an ASCII
+        // capital, begins a segment, so the segment's first unit answers.
+        while (it.next()) |cp| try p.literal(cp, it.quoted);
         return end;
     }
     /// The bracket member at `at` and the bytes it spans, its escape

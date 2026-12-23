@@ -30,6 +30,8 @@ pub const Raw = struct {
     pending: [4]u21 = @splat(0),
     index: u3 = 0,
     len: u3 = 0,
+    /// Whether a backslash quoted the unit last read.
+    quoted: bool = false,
     fn next(r: *Raw) ?u21 {
         if (r.index < r.len) {
             const cp = r.pending[r.index];
@@ -37,7 +39,8 @@ pub const Raw = struct {
             return cp;
         }
         if (r.at == r.bytes.len) return null;
-        if (r.escaped and r.bytes[r.at] == '\\' and r.at + 1 < r.bytes.len) r.at += 1;
+        r.quoted = r.escaped and r.bytes[r.at] == '\\' and r.at + 1 < r.bytes.len;
+        if (r.quoted) r.at += 1;
         const u = unit.decode(true, r.bytes, r.at);
         r.at += u.len;
         r.index = 0;
@@ -117,6 +120,8 @@ pub const Iterator = struct {
     ordered: ?Ordered = null,
     starter: ?u21 = null,
     last_class: u8 = 0,
+    /// Whether a backslash quoted the unit that began the segment being read.
+    quoted: bool = false,
     /// `escaped` is the parser's: a backslash quotes the byte after it, as the pattern's syntax says.
     pub fn init(bytes: []const u8, escaped: bool) Iterator {
         return .{ .raw = .{ .bytes = bytes, .escaped = escaped } };
@@ -146,6 +151,7 @@ pub const Iterator = struct {
         }
         var before = it.raw;
         const first = it.raw.next() orelse return null;
+        it.quoted = it.raw.quoted;
         var starter: ?u21 = if (combining(first) == 0) first else null;
         var marks = if (starter != null) it.raw else before;
         while (true) {
