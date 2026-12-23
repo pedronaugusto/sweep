@@ -20,8 +20,8 @@ pub const Syntax = struct {
     bracket_separator_literal: bool = false,
     /// `{a,b,c}` alternation, nestable, with empty alternatives allowed.
     braces: bool = false,
-    /// A separator-bounded `/**/` also matches zero directories when every
-    /// globstar crosses separators.
+    /// A separator-bounded `/**/`, or a `**/` that starts the pattern, also
+    /// matches zero directories when every globstar crosses separators.
     globstar_slash: bool = false,
     /// What one `?` or one bracket consumes.
     unit: Unit = .byte,

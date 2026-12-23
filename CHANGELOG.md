@@ -26,6 +26,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A `Set.ancestors` pass that finishes on the NFA answers alike whatever else is asked of its cache between two steps: such a query makes the next step read the subject from its start again, as it does for a pass on the cache's states.
 - With `normalization = .nfc` an escaped backslash in a bracket is a member of it, alone or as a range's end (`[\\]`, `[+-\\]`), as it is without.
 - With `normalization = .nfc` and `case = .ascii_git` an escape keeps the case of its own letter alone: `\#README` matches `#readme`, and `a\B` matches nothing, as without `.nfc`.
+- Under `globstar_slash`, and so in the editorconfig preset, a `**/` that starts the pattern also matches zero directories: `**/a.c` and `/**/a.c` match `a.c`, as EditorConfig applies such a section to a file beside its own.
 
 ## [0.4.4] - 2026-12-20
 

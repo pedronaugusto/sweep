@@ -309,7 +309,8 @@ const Parser = struct {
             return;
         }
         if (sx.globstar == .anywhere) {
-            if (sx.globstar_slash and last == .sep and after < p.pattern.len and p.reading.isSeparator(p.pattern[after])) {
+            // The pattern's start bounds a component as a separator does.
+            if (sx.globstar_slash and (last == .sep or last == .start) and after < p.pattern.len and p.reading.isSeparator(p.pattern[after])) {
                 _ = try p.b.emit(.gstar, 0);
                 p.b.uses_start = true;
                 return;

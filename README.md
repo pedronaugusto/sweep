@@ -188,7 +188,7 @@ One parser reads every dialect; each `Syntax` field is independent:
 | `extglob` | Regular `?()`, `*()`, `+()` and `@()` groups, with nested alternatives. Complement `!()` is refused. |
 | `basename`, `root_slash` | Basename matching for separator-free patterns, and a leading separator anchored relative to the root. |
 | `single_brace_literal` | A brace group with no comma keeps its braces literally. |
-| `globstar_slash` | Under `.anywhere`, `/**/` also matches zero directories. |
+| `globstar_slash` | Under `.anywhere`, `/**/` and a leading `**/` also match zero directories. |
 | `bracket_separator_literal` | A bracket containing an unescaped separator is literal text. |
 | `leading_dot` | `.explicit`: a `.` starting a component is matched only by a literal `.` starting a pattern component. A separator starts no component: with `.` as the separator, a `.` is the separator, never a leading dot. |
 

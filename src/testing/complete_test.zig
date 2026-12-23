@@ -72,6 +72,12 @@ test "complete editorconfig decimal intervals do not expand" {
     try agrees("/src/**.c", "src/x/y.c", o, true);
     try agrees("src/**/a", "src/a", o, true);
     try agrees("src/**/a", "src/x/y/a", o, true);
+    for ([_][]const u8{ "**/a.c", "/**/a.c" }) |text| {
+        try agrees(text, "a.c", o, true);
+        try agrees(text, "x/y/a.c", o, true);
+        try agrees(text, "xa.c", o, false);
+    }
+    try agrees("x**/a.c", "a.c", o, false);
     var rooted = try sweep.Pattern.compile(std.testing.allocator, "/src/*.c", o);
     defer rooted.deinit();
     try std.testing.expectEqualStrings("src", rooted.base());
