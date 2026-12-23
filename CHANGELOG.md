@@ -33,6 +33,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `escape` with extglobs on and escapes off leaves a `!` as it is, where it wrote `[!]`, the start of a negated bracket: the pattern matches exactly the text.
 - `ignore.Stack.addDirectory` adds nothing when one of the directory's files fails, neither the levels nor the skipped files of those read before it, so a `Checker` asked again after an error holds each level once.
 - Under `bracket_separator_literal`, and so in the editorconfig preset, an escaped `[` or `]` opens and closes no bracket for the basename rule: `\[draft/notes.md` holds a separator and is anchored.
+- With extglobs on, the last star of a run before a `(` opens the group: `a**(b)` is a star and then `*(b)`, and matches `abb`.
 
 ## [0.4.4] - 2026-12-20
 

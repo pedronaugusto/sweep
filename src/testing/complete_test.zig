@@ -31,6 +31,13 @@ test "complete regular extglob optional, repeat, alternate and nesting" {
     try agrees("@({a,b}|+(c|d))", "cddc", o, true);
     try agrees("@(a|b)", "ab", o, false);
     try agrees("*(|a)", "aaa", o, true);
+    // The last star of a run opens the group a `(` follows.
+    try agrees("a**(b)", "abb", o, true);
+    try agrees("a**(b)", "a", o, true);
+    try agrees("a**(b)c", "axbbc", o, true);
+    try agrees("a**(b)c", "a(b)c", o, true);
+    try agrees("a**(b)", "a/b", o, false);
+    try agrees("**/**(b)", "x/bb", o, true);
     try expect.failure(error.InvalidPattern, sweep.match("+(a", "a", o));
     try expect.failure(error.InvalidPattern, sweep.match("!(a)", "a", o));
 }

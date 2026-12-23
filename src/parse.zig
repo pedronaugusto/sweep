@@ -163,6 +163,8 @@ const Parser = struct {
             } else if (c == '*') {
                 var j = i;
                 while (j < pattern.len and pattern[j] == '*') j += 1;
+                // The star a `(` follows opens its group.
+                if (extended and sx.extglob and j < pattern.len and pattern[j] == '(') j -= 1;
                 try p.stars(j - i, j);
                 i = j;
             } else if (c == '?') {
