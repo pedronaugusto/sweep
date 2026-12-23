@@ -82,6 +82,19 @@ test "an alternate separator is the separator by bytes and by scalars, in the pa
     var p: sweep.Pattern = try .compile(std.testing.allocator, "\\src\\*.c", rooted);
     defer p.deinit();
     try std.testing.expectEqualStrings("src", p.base());
+    // A bracket holding either spelling is literal text, and none for the
+    // basename rule.
+    for ([_][]const u8{ "a[x/y].c", "a[x\\y].c" }) |text| {
+        try agrees(text, "d/a[x/y].c", rooted, true);
+        try agrees(text, "a[x\\y].c", rooted, true);
+        try agrees(text, "ax.c", rooted, false);
+    }
+    // An escaped separator ends the base in either spelling.
+    const colon: sweep.Options = .{ .syntax = .{ .alternate_separator = ':' } };
+    try agrees("a\\:b/*.c", "a/b/x.c", colon, true);
+    var escaped: sweep.Pattern = try .compile(std.testing.allocator, "a\\:b/*.c", colon);
+    defer escaped.deinit();
+    try std.testing.expectEqualStrings("", escaped.base());
 }
 
 test "complete single-entry Set direct reading keeps disabled brackets literal" {

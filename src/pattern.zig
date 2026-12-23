@@ -514,6 +514,7 @@ noinline fn leadsToNfa(p: *const Pattern, dir: []const u8) bool {
 fn baseOf(gpa: Allocator, pattern: []const u8, options: syntax.Options) Allocator.Error![]u8 {
     const sx = options.syntax;
     const sep = sx.separator orelse return gpa.alloc(u8, 0);
+    const other = sx.alternate_separator orelse sep;
     if ((options.anywhere or sx.basename) and !parse.hasSeparator(pattern, sx)) return gpa.alloc(u8, 0);
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
@@ -523,10 +524,10 @@ fn baseOf(gpa: Allocator, pattern: []const u8, options: syntax.Options) Allocato
         const c = pattern[i];
         if (sx.escape and c == '\\') {
             if (i + 1 >= pattern.len) break;
-            if (pattern[i + 1] == sep) break;
+            if (pattern[i + 1] == sep or pattern[i + 1] == other) break;
             try out.append(gpa, pattern[i + 1]);
             i += 2;
-        } else if (c == sep or (sx.alternate_separator != null and c == sx.alternate_separator.?)) {
+        } else if (c == sep or c == other) {
             kept = out.items.len;
             try out.append(gpa, sep);
             i += 1;

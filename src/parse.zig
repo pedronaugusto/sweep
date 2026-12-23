@@ -36,13 +36,14 @@ pub fn parse(b: *Builder, pattern: []const u8, options: syntax.Options, entry: E
     };
 }
 
-/// Whether `pattern` holds the separator byte anywhere, escaped or inside a
-/// bracket included, unless brackets take it literally: then `anywhere`
-/// changes nothing.
+/// Whether `pattern` holds the separator byte, in either spelling, anywhere,
+/// escaped or inside a bracket included, unless brackets take it literally:
+/// then `anywhere` changes nothing.
 pub fn hasSeparator(pattern: []const u8, sx: syntax.Syntax) bool {
     const sep = sx.separator orelse return true;
-    if (sx.alternate_separator) |alt| if (std.mem.findScalar(u8, pattern, alt) != null) return true;
-    if (!sx.bracket_separator_literal or sx.brackets == .none) return std.mem.findScalar(u8, pattern, sep) != null;
+    const other = sx.alternate_separator orelse sep;
+    if (!sx.bracket_separator_literal or sx.brackets == .none)
+        return std.mem.findScalar(u8, pattern, sep) != null or (other != sep and std.mem.findScalar(u8, pattern, other) != null);
     var in_bracket = false;
     var at: usize = 0;
     while (at < pattern.len) : (at += 1) {
@@ -52,7 +53,7 @@ pub fn hasSeparator(pattern: []const u8, sx: syntax.Syntax) bool {
         const byte = pattern[at];
         if (byte == '[' and !escaped) in_bracket = true;
         if (byte == ']' and !escaped) in_bracket = false;
-        if (byte == sep and !in_bracket) return true;
+        if ((byte == sep or byte == other) and !in_bracket) return true;
     }
     return false;
 }
@@ -521,6 +522,7 @@ const Parser = struct {
         const sx = p.options.syntax;
         const pattern = p.pattern;
         const sep = sx.separator orelse return null;
+        const other = sx.alternate_separator orelse sep;
         if (open < p.plain_to) return null;
         var i = open + 1;
         var found = false;
@@ -531,7 +533,7 @@ const Parser = struct {
                 continue;
             }
             if (pattern[i] == ']') break i + 1;
-            if (pattern[i] == sep) found = true;
+            if (pattern[i] == sep or pattern[i] == other) found = true;
         } else pattern.len;
         if (found) return end;
         p.plain_to = end;
