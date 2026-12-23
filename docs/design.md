@@ -39,7 +39,7 @@ level by [ci/layers.zig](../ci/layers.zig), not by module boundaries.
 | Automaton | `program.zig` owns Thompson instructions, construction scratch, contexts and the shared subject reader. |
 | Parser, execution and literals | `parse.zig` owns grammar and emits instructions; `integer.zig` compiles decimal intervals; `nfa.zig` simulates the program; `direct.zig` reads eligible byte patterns; `strategy.zig` recognizes literal strategies; `helpers.zig` owns syntax helpers. |
 | One-shot, DFA states, hashed and scanned literals | `match.zig` owns one-shot stack scratch; `capture.zig` owns tagged execution; `dfa.zig` builds unit partitions and states; `tables.zig` owns literal indexes; `scan.zig` owns the entry list a small reading is asked one by one. |
-| Compiled patterns and lazy DFAs | `pattern.zig` owns a compiled Pattern; `lazy.zig` owns set automata and their mutable DFA caches. |
+| Compiled patterns and lazy DFAs | `pattern.zig` owns a compiled Pattern; `lazy.zig` owns set automata and their mutable DFA caches; `relative.zig` reads a walk's paths that hold `.` or `..`. |
 | Sets | `set.zig` owns entry order, immutable partitions and query aggregation. |
 | Line grammar | `gitignore.zig` parses a borrowed line. |
 | Ignore stacks | `ignore.zig` stacks files as git's `dir.c` does: one `Set` and cache per level, ranked by group (files, directories, command line) and then by the order added, an excluded parent deciding. It reads files through aegis with a stated limit, and an in-tree file with no follow. |
@@ -70,6 +70,22 @@ ignore files through the handle it holds, pushes them as it enters and pops them
 as it leaves, and neither returns nor enters an excluded entry; a pattern's
 invariant base still has its ancestors' files read, and an excluded base yields
 nothing.
+
+A directory's `.` and `..` are no entries, so a walk tries both itself in each
+directory, when some component of the matcher is written so (`relative.writes`,
+decided once; no other walk pays for it). As in zsh, and bash since 5.2, only
+the literal finds one, and `*/../*.c` alone, never `**/*.c` beside it in a set, matches what
+is found through it. `Pattern.matches` compares text, where `*` matches the name
+`..`, so paths that hold one are decided by `relative.Reader`: the same program
+simulated with its wildcards closed for that component, and in a set over the
+entries that write one alone. Each step spends a literal of the pattern, which
+ends the walk; a repeated group could spend one again, so a path holds at most
+as many as the pattern has dots. A step is no link, so a cycle is looked for
+among the directories entered since the last one. The ignore stack is asked
+about the path with `.` and `..` resolved: a directory's file decides for what
+is below it and for nothing reached through its `..`. A `..` that leaves the
+walk's root, or a directory that was reached by a link, stays in that path,
+since its name is not known.
 
 ## Ignore stacks
 
@@ -221,6 +237,7 @@ or applying Turkic/locale mappings. Folding alone does not normalize.
 `Options.normalization = .nfc` canonically composes pattern and name alike and
 implies scalar reading. The parser composes literal runs and bracket members
 after recognizing grammar, retaining wildcard, group and separator boundaries.
+A bracket taken literally for the separator it holds is part of those runs.
 Escapes quote syntax and participate in their literal run's composition.
 `[é]` and `[e` followed by U+0301 `]` each match either spelling of é and never
 plain e. `?` consumes one composed scalar, not one byte or one grapheme.

@@ -103,8 +103,118 @@ test "complete Walk takes `.` and `..` in a base for directories, not entries" {
     try pathsEqual(&none, &.{});
 }
 
+test "complete Walk steps through `.` and `..` wherever a pattern writes them, as a shell does" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tree(io, tmp.dir);
+    const Case = struct { text: []const u8, options: sweep.Options = .{ .syntax = .glob }, want: []const []const u8 };
+    for ([_]Case{
+        .{ .text = "*/./*.c", .want = &.{ "src/./a.c", "src/./lib.c" } },
+        .{ .text = "*/../other/deep/*.c", .want = &.{ "other/../other/deep/d.c", "src/../other/deep/d.c" } },
+        .{ .text = "src/l*/../*.c", .want = &.{ "src/lib/../a.c", "src/lib/../lib.c" } },
+        .{ .text = "**/deep/../deep/*.c", .want = &.{"other/deep/../deep/d.c"} },
+        .{ .text = "src/**/lib/../a.txt", .want = &.{"src/lib/../a.txt"} },
+        .{ .text = "{src,other/.}/../src/lib/*.h", .want = &.{ "other/./../src/lib/b.h", "src/../src/lib/b.h" } },
+        // One that ends a pattern is a directory like any other.
+        .{ .text = "src/..", .want = &.{"src/.."} },
+        .{ .text = "src/l*/{.,..}", .want = &.{ "src/lib/.", "src/lib/.." } },
+        // Case and composition find other spellings of the names around it.
+        .{ .text = "SRC/./*.C", .options = .{ .case = .ascii }, .want = &.{ "src/./a.c", "src/./lib.c" } },
+        .{ .text = "SRC/LIB/../*.C", .options = .{ .case = .unicode }, .want = &.{ "src/lib/../a.c", "src/lib/../lib.c" } },
+        .{ .text = "src/lib/../*.c", .options = .{ .normalization = .nfc }, .want = &.{ "src/lib/../a.c", "src/lib/../lib.c" } },
+        .{ .text = "src/./*.c", .options = .{ .syntax = .posix }, .want = &.{ "src/./a.c", "src/./lib.c" } },
+        // A repeated group holds as many as it is written with.
+        .{ .text = "+(./)src/lib", .options = .{ .syntax = .{ .extglob = true } }, .want = &.{"./src/lib"} },
+        // No wildcard finds one.
+        .{ .text = "src/.*", .want = &.{"src/.hidden"} },
+        .{ .text = "src/*", .want = &.{ "src/.hidden", "src/a.c", "src/a.txt", "src/lib", "src/lib.c" } },
+        .{ .text = "src/[.]/*.c", .want = &.{} },
+        .{ .text = "src/?/*.c", .want = &.{} },
+        .{ .text = "src/lib/*./*.c", .want = &.{} },
+    }) |case| {
+        errdefer std.debug.print("{s}\n", .{case.text});
+        var p: sweep.Pattern = try .compile(gpa, case.text, case.options);
+        defer p.deinit();
+        for ([_]bool{ false, true }) |follow| {
+            var paths = try walking.expand(gpa, io, tmp.dir, .{ .pattern = &p }, .{ .order = .lexical, .follow_symlinks = follow });
+            defer paths.deinit();
+            try pathsEqual(&paths, case.want);
+        }
+        // A set of the one pattern walks as the pattern does.
+        var b: sweep.Set.Builder = .init(gpa);
+        defer b.deinit();
+        _ = try b.add(case.text, .{ .options = case.options });
+        var set = try b.build();
+        defer set.deinit();
+        var cache: sweep.Set.Cache = try .init(gpa, &set, .{});
+        defer cache.deinit();
+        var paths = try walking.expand(gpa, io, tmp.dir, .{ .set = .{ .set = &set, .cache = &cache } }, .{ .order = .lexical });
+        defer paths.deinit();
+        try pathsEqual(&paths, case.want);
+    }
+}
+
+test "complete Walk of a set steps through `.` and `..` for the entries that write them alone" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tree(io, tmp.dir);
+    var b: sweep.Set.Builder = .init(gpa);
+    defer b.deinit();
+    for ([_][]const u8{ "./src/*.c", "src/../other/deep/*.c", "src/../src/a.c", "**/*.h" }) |text| _ = try b.add(text, .{});
+    _ = try b.add("src/lib/.", .{ .dir_only = true });
+    _ = try b.add("src/./a.txt", .{ .dir_only = true });
+    var set = try b.build();
+    defer set.deinit();
+    var cache: sweep.Set.Cache = try .init(gpa, &set, .{});
+    defer cache.deinit();
+    const matcher: walking.Matcher = .{ .set = .{ .set = &set, .cache = &cache } };
+    var paths = try walking.expand(gpa, io, tmp.dir, matcher, .{ .order = .lexical });
+    defer paths.deinit();
+    try pathsEqual(&paths, &.{ "./src/a.c", "./src/lib.c", "src/../other/deep/d.c", "src/../src/a.c", "src/lib/.", "src/lib/b.h" });
+    var files = try walking.expand(gpa, io, tmp.dir, matcher, .{ .order = .lexical, .files_only = true, .hidden = false });
+    defer files.deinit();
+    try pathsEqual(&files, &.{ "./src/a.c", "./src/lib.c", "src/../other/deep/d.c", "src/../src/a.c", "src/lib/b.h" });
+}
+
+test "complete Walk asks an ignore stack about the path `.` and `..` lead to" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tree(io, tmp.dir);
+    // Of `src` and below alone, whatever way a walk comes there.
+    try tmp.dir.writeFile(io, .{ .sub_path = "src/.gitignore", .data = "*.c\n!/lib.c\n" });
+    const Case = struct { text: []const u8, want: []const []const u8 };
+    for ([_]Case{
+        .{ .text = "./src/*.c", .want = &.{"./src/lib.c"} },
+        .{ .text = "src/./*.c", .want = &.{"src/./lib.c"} },
+        .{ .text = "src/../other/deep/*.c", .want = &.{"src/../other/deep/d.c"} },
+        .{ .text = "s*/../other/deep/*.c", .want = &.{"src/../other/deep/d.c"} },
+        .{ .text = "o*/../src/*.c", .want = &.{"other/../src/lib.c"} },
+        .{ .text = "src/../src/l*/*", .want = &.{} },
+    }) |case| for ([_]bool{ false, true }) |follow| {
+        errdefer std.debug.print("{s}, following {}\n", .{ case.text, follow });
+        var p: sweep.Pattern = try .compile(gpa, case.text, .{});
+        defer p.deinit();
+        var stack: ignore.Stack = .init(gpa, .{});
+        defer stack.deinit();
+        try stack.addText("/src/lib/\n", .{ .group = .file, .source = "info/exclude" });
+        var paths = try walking.expand(gpa, io, tmp.dir, .{ .pattern = &p }, .{ .order = .lexical, .follow_symlinks = follow, .ignore = &stack });
+        defer paths.deinit();
+        try pathsEqual(&paths, case.want);
+    };
+}
+
 fn failedExpansion(gpa_: std.mem.Allocator, dir: std.Io.Dir, p: *const sweep.Pattern) !void {
     var paths = try walking.expand(gpa_, std.testing.io, dir, .{ .pattern = p }, .{ .order = .lexical });
+    defer paths.deinit();
+}
+
+fn failedIgnoring(gpa_: std.mem.Allocator, dir: std.Io.Dir, p: *const sweep.Pattern) !void {
+    var stack: ignore.Stack = .init(gpa_, .{});
+    defer stack.deinit();
+    var paths = try walking.expand(gpa_, std.testing.io, dir, .{ .pattern = p }, .{ .follow_symlinks = true, .ignore = &stack });
     defer paths.deinit();
 }
 
@@ -117,6 +227,9 @@ test "complete Walk survives all allocation failures and Io cancellation" {
     defer p.deinit();
     var allocator: shakedown.alloc.NoResize = .init(gpa);
     try std.testing.checkAllAllocationFailures(allocator.allocator(), failedExpansion, .{ tmp.dir, &p });
+    var up: sweep.Pattern = try .compile(gpa, "s*/../other/./deep/*.c", .{});
+    defer up.deinit();
+    try std.testing.checkAllAllocationFailures(allocator.allocator(), failedIgnoring, .{ tmp.dir, &up });
     const fault = try shakedown.FaultIo.init(gpa, io, .{ .plan = &.{.{ .at = .{ .nth = .{ .call = .dirOpenDir, .n = 1 } }, .fault = .{ .fail = error.Canceled } }} });
     defer fault.deinit();
     try expect.failure(error.Canceled, walking.Walk.open(gpa, fault.io(), tmp.dir, .{ .pattern = &p }, .{}));
@@ -140,6 +253,13 @@ test "complete Walk symlink policy and ancestor cycles" {
     try pathsEqual(&followed, &.{ "alias/.hidden/c.c", "alias/a.c", "alias/lib.c", "other/deep/d.c", "src/.hidden/c.c", "src/a.c", "src/lib.c" });
     var base: sweep.Pattern = try .compile(gpa, "alias/**/*.c", .{});
     defer base.deinit();
+    // The pattern leads back above a directory, which is no cycle, while a
+    // link below it still is one.
+    var back: sweep.Pattern = try .compile(gpa, "s*/l*/../../src/**/*.h", .{});
+    defer back.deinit();
+    var returned = try walking.expand(gpa, io, tmp.dir, .{ .pattern = &back }, .{ .follow_symlinks = true, .order = .lexical });
+    defer returned.deinit();
+    try pathsEqual(&returned, &.{"src/lib/../../src/lib/b.h"});
     var ignored = try walking.expand(gpa, io, tmp.dir, .{ .pattern = &base }, .{});
     defer ignored.deinit();
     try expect.equal(@as(usize, 0), ignored.items().len);

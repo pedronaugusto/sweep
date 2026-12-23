@@ -16,6 +16,7 @@ const patterns = [_]struct { []const u8, sweep.Options }{
     .{ "build/**", .{} },
     .{ "[[:alpha:]é-ü]*", .{ .syntax = .posix } },
     .{ "a{b,{c,d}*}e", .{ .syntax = .glob, .case = .ascii } },
+    .{ "*/../lib/./*.h", .{} },
 };
 
 fn compileAll(gpa: std.mem.Allocator) !void {

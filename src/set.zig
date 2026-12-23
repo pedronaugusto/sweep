@@ -12,6 +12,7 @@ const tables = @import("tables.zig");
 const lazy = @import("lazy.zig");
 const direct = @import("direct.zig");
 const scan_mod = @import("scan.zig");
+const relative = @import("relative.zig");
 
 const Allocator = std.mem.Allocator;
 const file = @This();
@@ -60,6 +61,9 @@ pub const Builder = struct {
         strategy: ?strategy_mod.Strategy,
         /// Whether the strategy is in the hashed tables rather than the automaton.
         hashed: bool = false,
+        /// Whether it writes a component `.` or `..`, which a walk steps
+        /// through.
+        relative: bool = false,
         /// Without a strategy, the canonical bytes every match starts with,
         /// then those it ends with: what a scan checks before reading the
         /// pattern. Kept only for the first `scan.max_entries` entries.
@@ -115,6 +119,7 @@ pub const Builder = struct {
         var stored: Stored = .{ .pattern = try gpa.dupe(u8, pattern), .entry = entry, .reading = reading, .strategy = null };
         stored.entry.options.diagnostics = null;
         errdefer gpa.free(stored.pattern);
+        stored.relative = try relative.writes(gpa, program);
         const shape = strategy_mod.recognise(program);
         if (shape.strategy) |kind| {
             var lit: std.ArrayList(u8) = .empty;
@@ -505,6 +510,9 @@ pub const Part = struct {
     reading: program_mod.Reading,
     strategies: tables.Strategies,
     automaton: lazy.Automaton,
+    /// The entries that write a component `.` or `..`, for a walk's paths
+    /// that hold one. Empty for almost every set.
+    relative: lazy.Automaton,
     single: ?struct { source: []u8, compiled: direct.Compiled, index: u32 } = null,
     /// The entries asked one at a time, when there are few enough, in place of the tables and the DFA for `run`.
     scan: ?scan_mod.Scan = null,
@@ -512,12 +520,14 @@ pub const Part = struct {
     fn build(gpa: Allocator, entries: []const Builder.Stored, reading: program_mod.Reading, asked: Asked) BuildError!Part {
         var scan: ?scan_mod.Scan = try scan_mod.Scan.build(gpa, entries, reading);
         errdefer if (scan) |*held| held.deinit(gpa);
-        if (asked == .whole and scan != null) return .{ .reading = reading, .strategies = .{}, .automaton = .{ .reading = reading }, .scan = scan };
+        if (asked == .whole and scan != null) return .{ .reading = reading, .strategies = .{}, .automaton = .{ .reading = reading }, .relative = .{ .reading = reading }, .scan = scan };
         var strategies: tables.Strategies = try .build(gpa, entries, reading);
         errdefer strategies.deinit(gpa);
-        var automaton: lazy.Automaton = try .build(gpa, entries, reading);
+        var automaton: lazy.Automaton = try .build(gpa, entries, reading, .undecided);
         errdefer automaton.deinit(gpa);
-        var part: Part = .{ .reading = reading, .strategies = strategies, .automaton = automaton, .scan = scan };
+        var written: lazy.Automaton = try .build(gpa, entries, reading, .relative);
+        errdefer written.deinit(gpa);
+        var part: Part = .{ .reading = reading, .strategies = strategies, .automaton = automaton, .relative = written, .scan = scan };
         // A scan answers `run` alone, so the single entry fast path is not needed.
         if (scan != null) return part;
         var only: ?usize = null;
@@ -539,6 +549,7 @@ pub const Part = struct {
     fn deinit(p: *Part, gpa: Allocator) void {
         p.strategies.deinit(gpa);
         p.automaton.deinit(gpa);
+        p.relative.deinit(gpa);
         if (p.single) |single| gpa.free(single.source);
         if (p.scan) |*scan| scan.deinit(gpa);
         p.* = undefined;

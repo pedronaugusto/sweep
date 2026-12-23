@@ -213,7 +213,8 @@ Invalid UTF-8 bytes remain distinct. The Unicode data is xenoglyph's.
 `Options.normalization = .nfc` composes pattern literals and names after parsing
 syntax. `[é]` matches composed or decomposed é, never plain e; `?` consumes one
 composed scalar. Ranges, negation and escapes use those scalars too. A bracket
-member that remains multiple scalars is rejected when the pattern compiles.
+that `bracket_separator_literal` takes literally composes as other literal text
+does. A bracket member that remains multiple scalars is rejected when the pattern compiles.
 The allocation-free `Composed` iterator and `foldCase` share sweep's Unicode
 data with callers; filesystem equivalence policy remains the caller's.
 
@@ -270,7 +271,13 @@ and directory symlinks are not followed. `follow_symlinks` checks ancestor cycle
 `hidden = false` excludes hidden entries, `files_only` excludes directories, and
 `order = .lexical` materializes and sorts matches globally. The default order is
 filesystem traversal order. Paths are relative to the supplied directory. Set
-expansion returns the union of matches. `Options.ignore` narrows a walk by ignore
+expansion returns the union of matches. A component written `.` or `..` is
+stepped through wherever a pattern or a set's entry has it, as a shell's glob
+does: `src/./*.c` finds `src/./a.c`, and `*/../lib/*.c` finds `src/../lib/b.c`.
+The path keeps them. No wildcard finds one (`.*` finds neither), `hidden = false`
+hides neither, and an ignore stack is asked about the path they lead to. A group
+that repeats steps through at most as many as the pattern writes dots.
+`Options.ignore` narrows a walk by ignore
 files stacked as git stacks them (`sweep.ignore`).
 
 ## Scope

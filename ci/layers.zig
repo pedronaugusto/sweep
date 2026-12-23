@@ -32,6 +32,7 @@ pub const layers: []const gantry.rules.Layer = &.{
     .{ .name = "compiled patterns and lazy DFAs", .patterns = &.{
         "src/pattern.zig",
         "src/lazy.zig",
+        "src/relative.zig",
     } },
     .{ .name = "sets", .patterns = &.{
         "src/set.zig",

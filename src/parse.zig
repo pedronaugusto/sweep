@@ -122,6 +122,8 @@ const Parser = struct {
     closer_at: usize = 0,
     /// Before here a bracket holds no unescaped separator.
     plain_to: usize = 0,
+    /// Before here the text is a literal bracket's, its separators aside.
+    literal_to: usize = 0,
     /// Members read and bytes looked over for a bracket's end.
     reads: u64 = 0,
 
@@ -205,7 +207,8 @@ const Parser = struct {
                 p.last = .other;
                 i += 1;
             } else if (literal_bracket) |end| {
-                while (i < end) {
+                // Composed with what follows it, as any other literal text.
+                if (normalized) p.literal_to = end else while (i < end) {
                     const escaped = sx.escape and pattern[i] == '\\' and i + 1 < end;
                     const u = p.decode(i + @intFromBool(escaped));
                     if (p.reading.isSeparator(u.code)) {
@@ -268,8 +271,12 @@ const Parser = struct {
     fn literalStart(p: *const Parser, at: usize) bool {
         const c = p.pattern[at];
         const sx = p.options.syntax;
-        if (sx.escape and c == '\\') return at + 1 < p.pattern.len;
-        if (p.reading.isSeparator(c) or (sx.alternate_separator != null and c == sx.alternate_separator.?) or c == '*' or c == '?' or (c == '[' and sx.brackets != .none)) return false;
+        const bracketed = at < p.literal_to;
+        // An unclosed literal bracket may end in a backslash, quoting nothing.
+        if (sx.escape and c == '\\') return bracketed or at + 1 < p.pattern.len;
+        if (p.reading.isSeparator(c) or (sx.alternate_separator != null and c == sx.alternate_separator.?)) return false;
+        if (bracketed) return true;
+        if (c == '*' or c == '?' or (c == '[' and sx.brackets != .none)) return false;
         if (sx.braces and (c == '{' or c == '}' or (c == ',' and p.depth > 0))) return false;
         // An interval, or one `items` refuses.
         if (sx.numeric_ranges and c == '{') if ((integer.read(p.pattern, at) catch return false) != null) return false;
@@ -279,7 +286,7 @@ const Parser = struct {
     fn normalLiterals(p: *Parser, start: usize) RunError!usize {
         var end = start;
         while (end < p.pattern.len and p.literalStart(end)) {
-            const escaped = p.options.syntax.escape and p.pattern[end] == '\\';
+            const escaped = p.options.syntax.escape and p.pattern[end] == '\\' and end + 1 < p.pattern.len;
             const at = end + @intFromBool(escaped);
             const u = p.decode(at);
             if (p.reading.isSeparator(u.code)) break;

@@ -92,6 +92,43 @@ test "under git's folding an escape keeps its own letter's case, composed or not
     };
 }
 
+test "a bracket taken literally for its separator composes as the text around it" {
+    const composed = [_]struct { []const u8, []const u8, bool }{
+        .{ "[e\u{301}/x]", "[\u{e9}/x]", true },
+        .{ "[e\u{301}/x]", "[e\u{301}/x]", true },
+        .{ "[\u{e9}/x]", "[e\u{301}/x]", true },
+        .{ "[x/\\e\u{301}]", "[x/\u{e9}]", true },
+        .{ "[x/q\u{307}\u{323}]", "[x/q\u{323}\u{307}]", true },
+        .{ "[x/y]\u{307}\u{323}", "[x/y]\u{323}\u{307}", true },
+        .{ "e\u{301}[e\u{301}/", "\u{e9}[\u{e9}/", true },
+        .{ "[e\u{301}/x]", "[e/x]", false },
+    };
+    // What needs no composing reads alike without it.
+    const plain = [_]struct { []const u8, []const u8, bool }{
+        .{ "[*/?]", "[*/?]", true },
+        .{ "[*/?]", "[a/b]", false },
+        .{ "[a/\\]b]c", "[a/]b]c", true },
+        .{ "[a\\/b/c]", "[a/b/c]", true },
+        .{ "[a/\\", "[a/\\", true },
+        .{ "[[a/b]", "[[a/b]", true },
+        .{ "{[a/b,c],d}", "[a/b,c]", true },
+        .{ "{[a/b,c],d}", "d", true },
+        .{ "[a/b]*", "[a/b]cd", true },
+        .{ "[a/b][cd]", "[a/b]c", true },
+    };
+    for (composed) |r| try literalBracket(r[0], r[1], r[2], .nfc);
+    for (plain) |r| for ([_]@TypeOf(options.normalization){ .exact, .nfc }) |mode| try literalBracket(r[0], r[1], r[2], mode);
+}
+
+fn literalBracket(pattern: []const u8, subject: []const u8, want: bool, mode: @TypeOf(options.normalization)) !void {
+    const opts: sweep.Options = .{ .syntax = .{ .braces = true, .unit = .utf8, .bracket_separator_literal = true }, .normalization = mode };
+    errdefer std.debug.print("{s} against {s}, {t}\n", .{ pattern, subject, mode });
+    try expect.equal(want, try sweep.match(pattern, subject, opts));
+    var p = try sweep.Pattern.compile(t.allocator, pattern, opts);
+    defer p.deinit();
+    try expect.equal(want, p.matches(subject));
+}
+
 test "Composed reads a text's backslash as a scalar like any other, at its offsets" {
     // decomposed é composes; each backslash is the text's own, never an escape.
     var it: sweep.Composed = .init("a\\e\u{301}\\\\");

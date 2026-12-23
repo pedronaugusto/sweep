@@ -5,6 +5,7 @@ const aegis = @import("aegis");
 const glob = @import("glob.zig");
 const ignore = @import("ignore.zig");
 const input = @import("input.zig");
+const relative = @import("relative.zig");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
@@ -48,12 +49,41 @@ pub const Matcher = union(enum) {
             .set, .everything => "",
         };
     }
+    /// Reads the paths that hold a `.` or `..` the matcher writes.
+    fn reader(m: Matcher, gpa: Allocator) Allocator.Error!relative.Reader {
+        var r: relative.Reader = .{};
+        errdefer r.deinit(gpa);
+        switch (m) {
+            .pattern => |p| {
+                const written: relative.Written = .{
+                    .program = .{ .nodes = p.nodes, .classes = p.classes, .ranges = p.ranges, .reading = p.reading, .uses_start = p.uses_start, .cyclic = p.cyclic },
+                    .live = p.live,
+                };
+                if (try relative.writes(gpa, written.program)) try r.add(gpa, written);
+            },
+            .set => |s| for (s.set.parts) |*part| {
+                if (!part.relative.isEmpty()) try r.add(gpa, .{ .program = part.relative.program(), .live = part.relative.live });
+            },
+            .everything => {},
+        }
+        return r;
+    }
 };
 
-/// Whether `component` names a directory by where a walk stands, not an
-/// entry.
-fn isRelative(component: []const u8) bool {
-    return std.mem.eql(u8, component, ".") or std.mem.eql(u8, component, "..");
+/// Where the last `/`-separated component of `path` starts.
+fn lastComponent(path: []const u8) usize {
+    return if (std.mem.findScalarLast(u8, path, '/')) |slash| slash + 1 else 0;
+}
+
+/// Whether `canonical` is `path` below `root` with no link followed, the
+/// first two as the system spells them.
+fn isBelow(canonical: []const u8, root: []const u8, path: []const u8) bool {
+    // A root such as `/` ends in its separator.
+    const at = if (root.len > 0 and Io.Dir.path.isSep(root[root.len - 1])) root.len - 1 else root.len;
+    if (canonical.len != at + 1 + path.len) return false;
+    if (!std.mem.eql(u8, canonical[0..at], root[0..at]) or !Io.Dir.path.isSep(canonical[at])) return false;
+    for (canonical[at + 1 ..], path) |a, b| if (a != b and !(b == '/' and Io.Dir.path.isSep(a))) return false;
+    return true;
 }
 
 /// The `.` and `..` components `base` starts with.
@@ -62,7 +92,7 @@ fn relativeLead(base: []const u8) []const u8 {
     var at: usize = 0;
     var components = std.mem.splitScalar(u8, base, '/');
     while (components.next()) |component| {
-        if (!isRelative(component)) break;
+        if (!relative.isRelative(component)) break;
         end = at + component.len;
         at = end + 1;
     }
@@ -80,7 +110,14 @@ pub const Walk = struct {
     frames: std.ArrayList(*Frame) = .empty,
     pool: std.heap.MemoryPool(Frame) = .empty,
     path: std.ArrayList(u8) = .empty,
+    /// The path the ignore stack is asked about, where it is not `path`.
+    asked: std.ArrayList(u8) = .empty,
+    /// The root as the system spells it, kept to follow links below an
+    /// ignore stack.
+    root: ?[]u8 = null,
     matcher: Matcher,
+    /// Decides the paths that hold a `.` or `..`.
+    reader: relative.Reader = .{},
     options: Options,
     /// In lexical order the matches read so far, sorted once `complete`.
     collected: ?Paths = null,
@@ -119,22 +156,48 @@ pub const Walk = struct {
         dir: OwnedDir,
         iterator: Io.Dir.Iterator,
         prefix: usize,
+        /// How many `.` and `..` the path holds past the matcher's base.
+        relatives: usize,
+        /// How the walk came here.
+        arrival: Arrival,
+        /// What is looked at next.
+        step: enum { here, above, entries } = .here,
         canonical: ?[]u8,
+        /// The directory's path with its `.` and `..` resolved, by which the
+        /// ignore stack knows it; null where the path holds none.
+        own: ?[]u8,
         /// Where the ignore stack stood below this directory's files.
         mark: ignore.Mark,
+    };
+
+    const Arrival = enum {
+        /// The caller's directory.
+        root,
+        /// By an entry of the directory above, which may be a link.
+        entry,
+        /// By `.` or `..`.
+        relative,
     };
 
     /// Opens a walk, starting at the base of a pattern that matches names
     /// as spelled, at the `.` and `..` that one folding case or composing
     /// starts with, and at `dir` for any other matcher.
     /// Only `/` path separators are valid for filesystem expansion.
+    ///
+    /// A component a pattern writes `.` or `..` is stepped through wherever
+    /// it stands, as a shell's glob does (`src/./*.c`, `*/../lib/*.c`), and
+    /// the path returned holds it. Neither is an entry: no wildcard finds
+    /// one, `Options.hidden` hides none, and an ignore stack is asked about
+    /// the path they lead to.
     pub fn open(gpa: Allocator, io: Io, dir: Io.Dir, matcher: Matcher, options: Options) OpenError!Walk {
         if (matcher.separator() != '/') return error.InvalidSeparator;
         var walk: Walk = .{ .gpa = gpa, .matcher = matcher, .options = options };
         errdefer walk.deinit(io);
         if (!matcher.leads("")) return walk;
         const root = try dir.openDir(io, ".", .{ .iterate = true });
-        _ = try walk.push(io, root, 0, false);
+        _ = try walk.push(io, root, "", .root);
+        if (options.follow_symlinks and options.ignore != null) walk.root = try gpa.dupe(u8, walk.frames.items[0].canonical.?);
+        walk.reader = try matcher.reader(gpa);
         // Open each base component separately, so no-follow also applies
         // to symlinks in the middle of the base.
         var components = std.mem.splitScalar(u8, matcher.base(), '/');
@@ -142,18 +205,18 @@ pub const Walk = struct {
             if (component.len == 0) continue;
             // No entry, so neither hidden nor ignored, and no link back to
             // an ancestor.
-            const relative = isRelative(component);
-            if (!options.hidden and component[0] == '.' and !relative) {
+            const arrival: Arrival = if (relative.isRelative(component)) .relative else .entry;
+            if (!options.hidden and component[0] == '.' and arrival == .entry) {
                 walk.clear(io);
                 return walk;
             }
-            if (walk.path.items.len > 0) try walk.path.append(gpa, '/');
-            try walk.path.appendSlice(gpa, component);
-            if (options.ignore) |stack| if (!relative and stack.match(walk.path.items, .dir).excluded) {
+            const above = walk.frames.items[0];
+            try walk.extend(above, component);
+            if (options.ignore) |stack| if (arrival == .entry and stack.match(try walk.askedPath(above, component), .dir).excluded) {
                 walk.clear(io);
                 return walk;
             };
-            const parent = walk.frames.items[walk.frames.items.len - 1].dir.borrow().*;
+            const parent = above.dir.borrow().*;
             const child = parent.openDir(io, component, .{ .iterate = true, .follow_symlinks = options.follow_symlinks }) catch |err| switch (input.noFollow(io, parent, component, options.follow_symlinks, err)) {
                 error.FileNotFound, error.NotDir, error.SymLinkLoop => {
                     walk.clear(io);
@@ -161,14 +224,17 @@ pub const Walk = struct {
                 },
                 else => return err,
             };
-            if (!try walk.push(io, child, walk.path.items.len, !relative)) {
+            if (!try walk.push(io, child, component, arrival)) {
                 walk.clear(io);
                 return walk;
             }
             // The base is invariant: ancestors need not be enumerated, but
             // their ignore files still apply below them.
             const current = walk.frames.pop().?;
-            current.mark = walk.frames.items[0].mark;
+            current.mark = above.mark;
+            // Only the base leads here, so the matcher reads its `.` and
+            // `..` as it reads any name.
+            current.relatives = 0;
             while (walk.frames.items.len > 0) walk.close(io, walk.frames.pop().?);
             walk.frames.appendAssumeCapacity(current);
         }
@@ -181,6 +247,9 @@ pub const Walk = struct {
         w.frames.deinit(w.gpa);
         w.pool.deinit(w.gpa);
         w.path.deinit(w.gpa);
+        w.asked.deinit(w.gpa);
+        w.reader.deinit(w.gpa);
+        if (w.root) |name| w.gpa.free(name);
         if (w.collected) |*paths| paths.deinit();
         w.* = undefined;
     }
@@ -205,14 +274,16 @@ pub const Walk = struct {
     fn nextRaw(w: *Walk, io: Io) NextError!?Entry {
         while (w.frames.items.len > 0) {
             const frame = w.frames.items[w.frames.items.len - 1];
+            if (w.relativeStep(frame)) |component| {
+                if (try w.stepThrough(io, frame, component)) |entry| return entry;
+                continue;
+            }
             const item = (try frame.iterator.next(io)) orelse {
                 w.pop(io);
                 continue;
             };
             if (!w.options.hidden and item.name[0] == '.') continue;
-            w.path.shrinkRetainingCapacity(frame.prefix);
-            if (frame.prefix > 0) try w.path.append(w.gpa, '/');
-            try w.path.appendSlice(w.gpa, item.name);
+            try w.extend(frame, item.name);
             var kind = item.kind;
             if (kind == .unknown or (kind == .sym_link and w.options.follow_symlinks)) {
                 const stat = frame.dir.borrow().statFile(io, item.name, .{ .follow_symlinks = w.options.follow_symlinks }) catch |err| switch (err) {
@@ -223,27 +294,95 @@ pub const Walk = struct {
             }
             const directory = kind == .directory;
             const entry: Entry = .{ .path = w.path.items, .kind = if (directory) .dir else .file };
-            const matched = (!directory or !w.options.files_only) and w.matcher.matches(entry.path, entry.kind);
-            const leads = directory and w.matcher.leads(entry.path);
+            const answer: relative.Reader.Answer = if (frame.relatives > 0) w.reader.ask(entry.path, directory) else .{
+                .matches = (!directory or !w.options.files_only) and w.matcher.matches(entry.path, entry.kind),
+                .leads = directory and w.matcher.leads(entry.path),
+            };
+            const matched = answer.matches and (!directory or !w.options.files_only);
             // The ignore files are asked only about what would be returned
             // or entered.
-            if (!matched and !leads) continue;
-            if (w.options.ignore) |stack| if (stack.match(entry.path, entry.kind).excluded) continue;
-            if (leads) {
+            if (!matched and !answer.leads) continue;
+            if (w.options.ignore) |stack| if (stack.match(try w.askedPath(frame, item.name), entry.kind).excluded) continue;
+            if (answer.leads) {
                 const child = frame.dir.borrow().openDir(io, item.name, .{ .iterate = true, .follow_symlinks = w.options.follow_symlinks }) catch |err| switch (input.noFollow(io, frame.dir.borrow().*, item.name, w.options.follow_symlinks, err)) {
                     error.FileNotFound, error.NotDir, error.SymLinkLoop => if (matched) return entry else continue,
                     else => return err,
                 };
-                _ = try w.push(io, child, w.path.items.len, true);
+                _ = try w.push(io, child, item.name, .entry);
             }
             if (matched) return entry;
         }
         return null;
     }
 
-    /// Takes `dir`: a frame's from here, or closed. False when an `entry`,
-    /// which may be a link, led back to a directory the walk stands in.
-    fn push(w: *Walk, io: Io, dir: Io.Dir, prefix: usize, entry: bool) OpenError!bool {
+    /// The `.` or `..` to step to from `frame` before its entries are read,
+    /// or null once both were taken or the matcher writes no more of them.
+    fn relativeStep(w: *const Walk, frame: *Frame) ?[]const u8 {
+        if (frame.relatives >= w.reader.most) return null;
+        switch (frame.step) {
+            .here => {
+                frame.step = .above;
+                return ".";
+            },
+            .above => {
+                frame.step = .entries;
+                return "..";
+            },
+            .entries => return null,
+        }
+    }
+
+    /// Steps from `frame` to `component`, a `.` or `..`, where the matcher
+    /// writes it there, and returns it where a match ends there.
+    fn stepThrough(w: *Walk, io: Io, frame: *Frame, component: []const u8) NextError!?Entry {
+        try w.extend(frame, component);
+        const answer = w.reader.ask(w.path.items, true);
+        const entry: ?Entry = if (answer.matches and !w.options.files_only) .{ .path = w.path.items, .kind = .dir } else null;
+        if (!answer.leads) return entry;
+        const child = frame.dir.borrow().openDir(io, component, .{ .iterate = true, .follow_symlinks = w.options.follow_symlinks }) catch |err| switch (err) {
+            error.FileNotFound => return entry,
+            else => return err,
+        };
+        _ = try w.push(io, child, component, .relative);
+        return entry;
+    }
+
+    /// Makes `path` the path of `name` in `frame`.
+    fn extend(w: *Walk, frame: *const Frame, name: []const u8) Allocator.Error!void {
+        w.path.shrinkRetainingCapacity(frame.prefix);
+        if (frame.prefix > 0) try w.path.append(w.gpa, '/');
+        try w.path.appendSlice(w.gpa, name);
+    }
+
+    /// The path the ignore stack is asked about for `name` in `frame`,
+    /// `path` being its path in the walk.
+    fn askedPath(w: *Walk, frame: *const Frame, name: []const u8) Allocator.Error![]const u8 {
+        const own = frame.own orelse return w.path.items;
+        w.asked.clearRetainingCapacity();
+        try w.asked.appendSlice(w.gpa, own);
+        if (own.len > 0) try w.asked.append(w.gpa, '/');
+        try w.asked.appendSlice(w.gpa, name);
+        return w.asked.items;
+    }
+
+    /// `Frame.own` of the directory `component` leads to from `frame`. A
+    /// `..` takes the last name off, unless there is none or it was a link,
+    /// whose parent is elsewhere: then it stays.
+    fn ownPath(w: *Walk, frame: *const Frame, component: []const u8, arrival: Arrival) Allocator.Error!?[]u8 {
+        if (arrival == .entry) return if (frame.own == null) null else try w.gpa.dupe(u8, try w.askedPath(frame, component));
+        const own: []const u8 = frame.own orelse w.path.items[0..frame.prefix];
+        if (std.mem.eql(u8, component, ".")) return try w.gpa.dupe(u8, own);
+        const last = lastComponent(own);
+        const named = own.len > 0 and !relative.isRelative(own[last..]) and (w.root == null or isBelow(frame.canonical.?, w.root.?, own));
+        if (named) return try w.gpa.dupe(u8, own[0..last -| 1]);
+        return try std.mem.concat(w.gpa, u8, &.{ own, if (own.len > 0) "/" else "", ".." });
+    }
+
+    /// Takes `dir`, which `component` of the innermost frame's directory
+    /// opened and `path` ends in: a frame's from here, or closed. False when
+    /// an entry, which may be a link, led back to a directory the walk came
+    /// through since its last `.` or `..`.
+    fn push(w: *Walk, io: Io, dir: Io.Dir, component: []const u8, arrival: Arrival) OpenError!bool {
         var held = false;
         errdefer if (!held) dir.close(io);
         var canonical: ?[]u8 = null;
@@ -251,23 +390,40 @@ pub const Walk = struct {
         if (w.options.follow_symlinks) {
             var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
             const len = try dir.realPath(io, &buffer);
-            if (entry) for (w.frames.items) |ancestor| if (std.mem.eql(u8, ancestor.canonical.?, buffer[0..len])) {
-                dir.close(io);
-                return false;
-            };
+            var at = if (arrival == .entry) w.frames.items.len else 0;
+            while (at > 0) {
+                at -= 1;
+                const ancestor = w.frames.items[at];
+                if (std.mem.eql(u8, ancestor.canonical.?, buffer[0..len])) {
+                    dir.close(io);
+                    return false;
+                }
+                // The pattern itself led back here, and does so no more
+                // often than it says.
+                if (ancestor.arrival == .relative) break;
+            }
             canonical = try w.gpa.dupe(u8, buffer[0..len]);
+        }
+        var own: ?[]u8 = null;
+        errdefer if (!held) if (own) |name| w.gpa.free(name);
+        var relatives: usize = 0;
+        if (arrival != .root) {
+            const above = w.frames.items[w.frames.items.len - 1];
+            relatives = above.relatives + @intFromBool(arrival == .relative);
+            if (w.options.ignore != null) own = try w.ownPath(above, component, arrival);
         }
         try w.frames.ensureUnusedCapacity(w.gpa, 1);
         const frame = try w.pool.create(w.gpa);
         // The frame owns `dir` from here.
         const mark: ignore.Mark = if (w.options.ignore) |stack| stack.mark() else @fromBackingInt(@intCast(0));
-        frame.* = .{ .dir = .init(dir), .iterator = dir.iterate(), .prefix = prefix, .canonical = canonical, .mark = mark };
+        const prefix = w.path.items.len;
+        frame.* = .{ .dir = .init(dir), .iterator = dir.iterate(), .prefix = prefix, .relatives = relatives, .arrival = arrival, .canonical = canonical, .own = own, .mark = mark };
         w.frames.appendAssumeCapacity(frame);
         held = true;
         if (w.options.ignore) |stack| {
             stack.walked = true;
             defer stack.walked = false;
-            stack.addDirectory(io, dir, w.path.items[0..prefix]) catch |err| {
+            stack.addDirectory(io, dir, own orelse w.path.items) catch |err| {
                 // A directory whose files could not all be read is not
                 // walked: its entries would be decided without a level.
                 w.pop(io);
@@ -285,6 +441,7 @@ pub const Walk = struct {
     fn close(w: *Walk, io: Io, frame: *Frame) void {
         frame.dir.deinit(io);
         if (frame.canonical) |name| w.gpa.free(name);
+        if (frame.own) |name| w.gpa.free(name);
         w.pool.destroy(frame);
     }
     fn clear(w: *Walk, io: Io) void {
@@ -338,6 +495,7 @@ pub fn expand(gpa: Allocator, io: Io, dir: Io.Dir, matcher: Matcher, options: Wa
 }
 
 test {
+    _ = relative;
     _ = @import("testing/walk_test.zig");
     _ = @import("testing/contract_test.zig");
 }

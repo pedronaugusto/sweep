@@ -30,13 +30,29 @@ pub const Automaton = struct {
     /// How many entries the program holds.
     entries: u32 = 0,
 
-    pub fn build(gpa: Allocator, entries: anytype, reading: program_mod.Reading) BuildError!Automaton {
+    /// Which entries of a reading an automaton holds.
+    pub const Holds = enum {
+        /// Those no hashed strategy decides.
+        undecided,
+        /// Those with a component written `.` or `..`, however decided.
+        relative,
+
+        fn takes(holds: Holds, e: anytype, reading: program_mod.Reading) bool {
+            if (!e.reading.eql(reading)) return false;
+            return switch (holds) {
+                .undecided => !e.hashed,
+                .relative => e.relative,
+            };
+        }
+    };
+
+    pub fn build(gpa: Allocator, entries: anytype, reading: program_mod.Reading, holds: Holds) BuildError!Automaton {
         var a: Automaton = .{ .reading = reading };
         errdefer a.deinit(gpa);
         var total: program_mod.Bounds = .{};
         var count: usize = 0;
         for (entries) |e| {
-            if (!e.reading.eql(reading) or e.hashed) continue;
+            if (!holds.takes(e, reading)) continue;
             const bounds: program_mod.Bounds = try program_mod.Bounds.of(e.pattern, e.entry.options);
             try total.append(bounds);
             count += 1;
@@ -59,7 +75,7 @@ pub const Automaton = struct {
         defer gpa.free(b.frames);
         var seen: usize = 0;
         for (entries, 0..) |e, index| {
-            if (!e.reading.eql(reading) or e.hashed) continue;
+            if (!holds.takes(e, reading)) continue;
             seen += 1;
             // A fork to this entry and to the next one.
             const fork = if (seen < count) b.emit(.split, 0) catch aegis.assert.never("the program was sized above for every fork") else null;

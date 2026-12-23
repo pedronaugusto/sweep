@@ -47,8 +47,22 @@ pub const Sim = struct {
         return .{ .program = program, .reach = scratch.reach, .kernel = scratch.kernel, .seen = scratch.seen };
     }
 
+    /// What may read the component a thread stands in: every node, or
+    /// literals alone, a wildcard passed not even over nothing. The second
+    /// reads a `.` or `..` a walk stepped through.
+    pub const Reading = enum { any, written };
+
+    /// Where a simulation begins: at the pattern's start, or at once at the
+    /// start of each of its components.
+    pub const From = enum { start, every_component };
+
     /// Starts over at position 0.
     pub fn reset(sim: *Sim) void {
+        sim.begin(.any, .start);
+    }
+
+    /// Starts over at `from`, the first component read `how`.
+    pub fn begin(sim: *Sim, how: Reading, from: From) void {
         for (sim.reach) |r| @memset(r, 0);
         @memset(sim.kernel, 0);
         sim.low = sim.kernel.len;
@@ -57,20 +71,41 @@ pub const Sim = struct {
         sim.start = true;
         if (sim.program.cyclic) {
             for (sim.seen) |s| @memset(s, 0);
-            sim.enter(true, 0, .sep);
-            sim.close(true);
+            sim.enterFrom(true, from);
+            sim.closeAs(true, how);
         } else {
-            sim.enter(false, 0, .sep);
-            sim.close(false);
+            sim.enterFrom(false, from);
+            sim.closeAs(false, how);
+        }
+    }
+
+    fn enterFrom(sim: *Sim, comptime cyclic: bool, from: From) void {
+        sim.enter(cyclic, 0, .sep);
+        if (from == .start) return;
+        for (sim.program.nodes, 0..) |node, k| if (node.op == .sep) sim.enter(cyclic, k + 1, .sep);
+    }
+
+    fn closeAs(sim: *Sim, comptime cyclic: bool, how: Reading) void {
+        switch (how) {
+            inline else => |same| sim.close(cyclic, same),
         }
     }
 
     /// Consumes one unit. Returns whether any thread is left.
     pub fn step(sim: *Sim, code: Code) bool {
-        return if (sim.program.cyclic) sim.advance(true, code) else sim.advance(false, code);
+        return if (sim.program.cyclic) sim.advance(true, .any, code) else sim.advance(false, .any, code);
     }
 
-    fn advance(sim: *Sim, comptime cyclic: bool, code: Code) bool {
+    /// Consumes one unit, and reads the component it leaves the subject in
+    /// `how`: for a separator, the one after it.
+    pub fn stepTo(sim: *Sim, code: Code, how: Reading) bool {
+        return switch (how) {
+            .any => sim.step(code),
+            .written => if (sim.program.cyclic) sim.advance(true, .written, code) else sim.advance(false, .written, code),
+        };
+    }
+
+    fn advance(sim: *Sim, comptime cyclic: bool, comptime how: Reading, code: Code) bool {
         const p = sim.program;
         const at_start = sim.start;
         const canonical = p.reading.canonical(code);
@@ -97,7 +132,7 @@ pub const Sim = struct {
         sim.units += 1;
         sim.start = p.reading.isSeparator(code);
         if (!any) return false;
-        sim.close(cyclic);
+        sim.close(cyclic, how);
         return true;
     }
 
@@ -184,8 +219,8 @@ pub const Sim = struct {
         }
     }
 
-    /// Closes the waiting threads into the kernel.
-    fn close(sim: *Sim, comptime cyclic: bool) void {
+    /// Closes the waiting threads into the kernel, for a component read `how`.
+    fn close(sim: *Sim, comptime cyclic: bool, comptime how: Reading) void {
         const p = sim.program;
         const r0 = sim.reach[0];
         const r1 = sim.reach[1];
@@ -234,15 +269,17 @@ pub const Sim = struct {
                     if (in_promise and sim.start) sim.enter(cyclic, k + 1, .sep);
                     if (in_other) sim.keep(k);
                 },
-                .star => {
+                .star => if (how == .any) {
                     sim.keep(k);
                     sim.enter(cyclic, k + 1, .other);
                 },
+                // The components a globstar matched end before this one.
                 .gstar => {
-                    sim.keep(k);
+                    if (how == .any) sim.keep(k);
                     sim.enter(cyclic, if (node.arg == 1) k + 2 else k + 1, .promise);
                 },
-                .lit, .dot, .dot_plain, .any, .class, .accept => sim.keep(k),
+                .any, .class => if (how == .any) sim.keep(k),
+                .lit, .dot, .dot_plain, .accept => sim.keep(k),
             }
             if (cyclic) w = sim.low;
         }
