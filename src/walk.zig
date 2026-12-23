@@ -60,7 +60,9 @@ pub const Walk = struct {
     path: std.ArrayList(u8) = .empty,
     matcher: Matcher,
     options: Options,
-    sorted: ?Paths = null,
+    /// In lexical order the matches read so far, sorted once `complete`.
+    collected: ?Paths = null,
+    complete: bool = false,
     index: usize = 0,
 
     /// Expansion policy, independent of the pattern dialect.
@@ -87,6 +89,8 @@ pub const Walk = struct {
     /// Opening, reading or allocating the expansion failed.
     pub const OpenError = Allocator.Error || Io.Dir.OpenError || Io.Dir.RealPathError || ignore.FileError || error{InvalidSeparator};
     /// Traversal failed; the walk remains valid and still needs deinit.
+    /// Asked again it goes on past the entry it failed at, and in either
+    /// order returns every match it had read.
     pub const NextError = OpenError || Io.Dir.Iterator.Error || Io.Dir.StatFileError;
 
     const Frame = struct {
@@ -155,21 +159,21 @@ pub const Walk = struct {
         w.frames.deinit(w.gpa);
         w.pool.deinit(w.gpa);
         w.path.deinit(w.gpa);
-        if (w.sorted) |*paths| paths.deinit();
+        if (w.collected) |*paths| paths.deinit();
         w.* = undefined;
     }
 
     /// Returns the next match, pruning directories that cannot lead to one.
     pub fn next(w: *Walk, io: Io) NextError!?Entry {
         if (w.options.order == .filesystem) return w.nextRaw(io);
-        if (w.sorted == null) {
-            var paths: Paths = .{ .gpa = w.gpa };
-            errdefer paths.deinit();
+        if (w.collected == null) w.collected = .{ .gpa = w.gpa };
+        const paths = &w.collected.?;
+        if (!w.complete) {
             while (try w.nextRaw(io)) |entry| try paths.add(entry);
             paths.sort();
-            w.sorted = paths;
+            w.complete = true;
         }
-        const entries = w.sorted.?.entries.items;
+        const entries = paths.entries.items;
         if (w.index == entries.len) return null;
         const entry = entries[w.index];
         w.index += 1;

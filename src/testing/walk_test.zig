@@ -147,6 +147,36 @@ test "complete Walk propagates directory read faults and closes its handles" {
     try expect.equal(@as(u64, 1), fault.count(.dirRead));
 }
 
+test "complete Walk in lexical order keeps the matches read before an error" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    for ([_][]const u8{ "a", "b", "c" }) |name| {
+        var buf: [8]u8 = undefined;
+        try tmp.dir.createDirPath(io, name);
+        try tmp.dir.writeFile(io, .{ .sub_path = try std.fmt.bufPrint(&buf, "{s}/x.c", .{name}), .data = "" });
+    }
+    var p: sweep.Pattern = try .compile(gpa, "**/*.c", .{});
+    defer p.deinit();
+    // The walk's root, then the three directories: the last is refused, once
+    // the matches of the other two are read.
+    const fault = try shakedown.FaultIo.init(gpa, io, .{ .plan = &.{.{ .at = .{ .nth = .{ .call = .dirOpenDir, .n = 4 } }, .fault = .{ .fail = error.AccessDenied } }} });
+    defer fault.deinit();
+    var walk = try walking.Walk.open(gpa, fault.io(), tmp.dir, .{ .pattern = &p }, .{ .order = .lexical });
+    defer walk.deinit(fault.io());
+    try expect.failure(error.AccessDenied, walk.next(fault.io()));
+    var previous: [8]u8 = undefined;
+    var len: usize = 0;
+    var count: usize = 0;
+    while (try walk.next(fault.io())) |entry| : (count += 1) {
+        try std.testing.expect(std.mem.lessThan(u8, previous[0..len], entry.path));
+        try std.testing.expect(std.mem.endsWith(u8, entry.path, "/x.c"));
+        len = entry.path.len;
+        @memcpy(previous[0..len], entry.path);
+    }
+    try expect.equal(@as(usize, 2), count);
+}
+
 test "complete Walk skips reported link loops and propagates unexpected Io errors" {
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});
