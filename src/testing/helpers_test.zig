@@ -39,6 +39,14 @@ test "escape quotes with brackets when escapes are off" {
     try sweep.escape(&w, "a*b[c", .{ .escape = false });
     try std.testing.expectEqualStrings("a[*]b[[]c", w.buffered());
     try std.testing.expect(try sweep.match(w.buffered(), "a*b[c", .{ .syntax = .{ .escape = false } }));
+    // `[!` negates, so a `!` is written bare and the `(` after it quoted.
+    const extglob: sweep.Syntax = .{ .extglob = true, .escape = false };
+    for ([_][]const u8{ "a!b", "a!b*", "!", "!(a)", "!!(a|b)", "@(a)!" }) |text| {
+        w = .fixed(&out);
+        try sweep.escape(&w, text, extglob);
+        try std.testing.expect(try sweep.match(w.buffered(), text, .{ .syntax = extglob }));
+        try std.testing.expect(!try sweep.match(w.buffered(), "ax", .{ .syntax = extglob }));
+    }
     w = .fixed(&out);
     try expect.failure(error.Unrepresentable, sweep.escape(&w, "a*", .{ .escape = false, .brackets = .none }));
 }

@@ -40,8 +40,9 @@ pub const EscapeError = errors: {
 
 /// Writes `text` as a pattern that matches exactly `text`: special bytes
 /// are `\`-escaped, or put in one-member brackets (`[*]`) when the syntax
-/// has no escapes. Under a case-folding `Case` the pattern also matches the
-/// other case of each letter.
+/// has no escapes, where a `!` stands bare: `[!` would open a negated
+/// bracket, and the `(` that could follow is quoted. Under a case-folding
+/// `Case` the pattern also matches the other case of each letter.
 pub fn escape(w: *std.Io.Writer, text: []const u8, sx: Syntax) EscapeError!void {
     if (!sx.escape and sx.brackets == .none) {
         for (text) |byte| if (isSpecial(byte, sx)) return error.Unrepresentable;
@@ -49,7 +50,7 @@ pub fn escape(w: *std.Io.Writer, text: []const u8, sx: Syntax) EscapeError!void 
     }
     var start: usize = 0;
     for (text, 0..) |byte, i| {
-        if (!isSpecial(byte, sx)) continue;
+        if (!isSpecial(byte, sx) or (byte == '!' and !sx.escape)) continue;
         try w.writeAll(text[start..i]);
         if (sx.escape) {
             try w.writeAll(&.{ '\\', byte });

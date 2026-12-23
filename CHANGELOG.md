@@ -30,6 +30,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A compiled `Pattern` reads an `alternate_separator` as the separator with byte units too: `src/*.c` matches `src\main.c` and `*.c` does not match `dir\main.c`, as `match` and a `Set` answer. A pattern's leading separator (`root_slash`) and the one after a `**` (`globstar_slash`) count in either spelling.
 - A walk of a pattern with `normalization = .nfc` finds a leading directory stored in the other form and returns its path as the directory spells it: it starts at the walk's root rather than opening the pattern's own spelling.
 - A walk of a pattern whose base holds `.` or `..` (`./src/*.c`, `../lib/*.c`) returns its matches with `follow_symlinks` on, with `hidden` off and below an ignore stack that excludes dot files: neither name is an entry, so none is hidden, ignored or a cycle.
+- `escape` with extglobs on and escapes off leaves a `!` as it is, where it wrote `[!]`, the start of a negated bracket: the pattern matches exactly the text.
 
 ## [0.4.4] - 2026-12-20
 
