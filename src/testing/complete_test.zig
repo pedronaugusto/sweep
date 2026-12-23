@@ -41,6 +41,27 @@ test "complete compiled direct eligibility respects custom separators" {
     try agrees("a*:*", "ax:dir", options, true);
 }
 
+test "an alternate separator is the separator by bytes and by scalars, in the pattern too" {
+    for ([_]sweep.Syntax.Unit{ .byte, .utf8 }) |unit| {
+        const o: sweep.Options = .{ .syntax = .{ .alternate_separator = '\\', .escape = false, .unit = unit } };
+        try agrees("src/*.c", "src\\main.c", o, true);
+        try agrees("src\\*.c", "src/main.c", o, true);
+        try agrees("*.c", "main.c", o, true);
+        try agrees("*.c", "dir\\main.c", o, false);
+        try agrees("**/*.c", "dir\\main.c", o, true);
+        try agrees("src/*?", "src\\", o, false);
+        try agrees("src/{a,b}?", "src\\ax", .{ .syntax = .{ .alternate_separator = '\\', .escape = false, .unit = unit, .braces = true } }, true);
+    }
+    var rooted: sweep.Options = .{ .syntax = .editorconfig };
+    rooted.syntax.alternate_separator = '\\';
+    rooted.syntax.escape = false;
+    try agrees("\\src\\*.c", "src\\a.c", rooted, true);
+    try agrees("src\\**\\a", "src\\a", rooted, true);
+    var p: sweep.Pattern = try .compile(std.testing.allocator, "\\src\\*.c", rooted);
+    defer p.deinit();
+    try std.testing.expectEqualStrings("src", p.base());
+}
+
 test "complete single-entry Set direct reading keeps disabled brackets literal" {
     const options: sweep.Options = .{ .syntax = .{ .brackets = .none } };
     try agrees("a*[xy]", "aabc[xy]", options, true);

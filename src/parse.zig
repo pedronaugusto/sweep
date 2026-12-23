@@ -51,6 +51,16 @@ pub fn hasSeparator(pattern: []const u8, sx: syntax.Syntax) bool {
     return false;
 }
 
+/// Whether an unescaped separator, in either spelling, stands at `at`.
+pub fn separatorAt(pattern: []const u8, at: usize, options: syntax.Options) bool {
+    const sx = options.syntax;
+    if (at >= pattern.len or (sx.escape and pattern[at] == '\\')) return false;
+    const reading: program.Reading = .of(options);
+    const code = unit.decode(reading.utf8, pattern, at).code;
+    if (sx.alternate_separator) |alt| if (code == alt and reading.separator != null) return true;
+    return reading.isSeparator(code);
+}
+
 /// What the parser last read, for deciding whether `**` stands as a whole
 /// component.
 const Last = enum {
@@ -99,7 +109,7 @@ const Parser = struct {
             p.last = .sep;
         }
         const pattern = p.pattern;
-        var i: usize = if (sx.root_slash and pattern.len > 0 and p.reading.isSeparator(pattern[0])) 1 else 0;
+        var i: usize = if (sx.root_slash and separatorAt(pattern, 0, p.options)) 1 else 0;
         while (i < pattern.len) {
             p.at = i;
             const c = pattern[i];
@@ -310,7 +320,7 @@ const Parser = struct {
         }
         if (sx.globstar == .anywhere) {
             // The pattern's start bounds a component as a separator does.
-            if (sx.globstar_slash and (last == .sep or last == .start) and after < p.pattern.len and p.reading.isSeparator(p.pattern[after])) {
+            if (sx.globstar_slash and (last == .sep or last == .start) and separatorAt(p.pattern, after, p.options)) {
                 _ = try p.b.emit(.gstar, 0);
                 p.b.uses_start = true;
                 return;

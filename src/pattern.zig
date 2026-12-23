@@ -133,7 +133,7 @@ pub const Pattern = struct {
         p.ranges = try gpa.dupe(program_mod.Range, b.ranges[0..b.range_len]);
         p.options.diagnostics = null;
         const prog = p.program();
-        if (!p.reading.utf8 and !p.reading.leading_dot) {
+        if (p.reading.byte_input and !p.reading.leading_dot) {
             const at: usize = if (p.nodes.len >= 4 and p.nodes[0].op == .gstar and p.nodes[1].op == .sep and p.nodes[1].arg == 0) 2 else 0;
             if (p.nodes[at].op == .star) {
                 var fixed = at + 1;
@@ -338,26 +338,24 @@ pub const Eager = struct {
     pub fn matches(e: *const Eager, subject: []const u8, reading: program_mod.Reading) bool {
         var state = e.start;
         const width = e.classes.count();
-        if (!reading.utf8) {
+        if (reading.byte_input) {
             for (subject) |byte| {
                 state = e.table[@as(usize, state) * width + e.classes.low[byte]];
                 if (state == dead) return false;
             }
+        } else if (reading.alternate_separator != null or (reading.nfc and !unit.isAscii(subject))) {
+            var reader = reading.iterator(subject);
+            while (reader.next()) |cp| {
+                state = e.next(state, cp);
+                if (state == dead) return false;
+            }
         } else {
-            if (reading.alternate_separator != null or (reading.nfc and !unit.isAscii(subject))) {
-                var reader = reading.iterator(subject);
-                while (reader.next()) |cp| {
-                    state = e.next(state, cp);
-                    if (state == dead) return false;
-                }
-            } else {
-                var at: usize = 0;
-                while (at < subject.len) {
-                    const u = unit.decode(true, subject, at);
-                    state = e.next(state, u.code);
-                    if (state == dead) return false;
-                    at += u.len;
-                }
+            var at: usize = 0;
+            while (at < subject.len) {
+                const u = unit.decode(true, subject, at);
+                state = e.next(state, u.code);
+                if (state == dead) return false;
+                at += u.len;
             }
         }
         return e.accepts(state);
@@ -520,7 +518,7 @@ fn baseOf(gpa: Allocator, pattern: []const u8, options: syntax.Options) Allocato
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
     var kept: usize = 0;
-    var i: usize = if (sx.root_slash and pattern.len > 0 and pattern[0] == sep) 1 else 0;
+    var i: usize = if (sx.root_slash and parse.separatorAt(pattern, 0, options)) 1 else 0;
     while (i < pattern.len) {
         const c = pattern[i];
         if (sx.escape and c == '\\') {
