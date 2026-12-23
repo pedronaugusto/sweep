@@ -82,6 +82,19 @@ test "complete Walk takes `.` and `..` in a base for directories, not entries" {
             try pathsEqual(&paths, case.want);
         }
     }
+    // They have one spelling, whatever the names after them have.
+    for ([_]sweep.Options{ .{ .case = .ascii }, .{ .case = .unicode }, .{ .normalization = .nfc } }) |options| {
+        var here: sweep.Pattern = try .compile(gpa, "./src/*.c", options);
+        defer here.deinit();
+        var below = try walking.expand(gpa, io, tmp.dir, .{ .pattern = &here }, .{ .order = .lexical });
+        defer below.deinit();
+        try pathsEqual(&below, &.{ "./src/a.c", "./src/lib.c" });
+        var up: sweep.Pattern = try .compile(gpa, "../other/deep/*.c", options);
+        defer up.deinit();
+        var beside = try walking.expand(gpa, io, src, .{ .pattern = &up }, .{});
+        defer beside.deinit();
+        try pathsEqual(&beside, &.{"../other/deep/d.c"});
+    }
     // An entry whose name starts with a dot stays hidden.
     var hidden: sweep.Pattern = try .compile(gpa, "./src/.hidden/*.c", .{});
     defer hidden.deinit();

@@ -39,15 +39,35 @@ pub const Matcher = union(enum) {
         };
     }
     /// The directories every match is below, spelled as the pattern spells
-    /// them: none where another spelling matches too, by case or by
-    /// composition (an ASCII name included: U+212A composes to `K`).
+    /// them. Where another spelling matches too, by case or by composition
+    /// (an ASCII name included: U+212A composes to `K`), only the `.` and
+    /// `..` it starts with, which have one spelling.
     fn base(m: Matcher) []const u8 {
         return switch (m) {
-            .pattern => |p| if (p.reading.fold or p.reading.nfc) "" else p.base(),
+            .pattern => |p| if (p.reading.fold or p.reading.nfc) relativeLead(p.base()) else p.base(),
             .set, .everything => "",
         };
     }
 };
+
+/// Whether `component` names a directory by where a walk stands, not an
+/// entry.
+fn isRelative(component: []const u8) bool {
+    return std.mem.eql(u8, component, ".") or std.mem.eql(u8, component, "..");
+}
+
+/// The `.` and `..` components `base` starts with.
+fn relativeLead(base: []const u8) []const u8 {
+    var end: usize = 0;
+    var at: usize = 0;
+    var components = std.mem.splitScalar(u8, base, '/');
+    while (components.next()) |component| {
+        if (!isRelative(component)) break;
+        end = at + component.len;
+        at = end + 1;
+    }
+    return base[0..end];
+}
 
 /// A filesystem glob expansion. `dir`, the matcher and its set cache are
 /// borrowed and must outlive the walk. Paths use `/` on every platform.
@@ -105,7 +125,8 @@ pub const Walk = struct {
     };
 
     /// Opens a walk, starting at the base of a pattern that matches names
-    /// as spelled, and at `dir` for any other matcher.
+    /// as spelled, at the `.` and `..` that one folding case or composing
+    /// starts with, and at `dir` for any other matcher.
     /// Only `/` path separators are valid for filesystem expansion.
     pub fn open(gpa: Allocator, io: Io, dir: Io.Dir, matcher: Matcher, options: Options) OpenError!Walk {
         if (matcher.separator() != '/') return error.InvalidSeparator;
@@ -119,10 +140,9 @@ pub const Walk = struct {
         var components = std.mem.splitScalar(u8, matcher.base(), '/');
         while (components.next()) |component| {
             if (component.len == 0) continue;
-            // `.` and `..` name a directory by where the walk stands, not
-            // an entry: neither is hidden or ignored, and neither is a link
-            // back to an ancestor.
-            const relative = std.mem.eql(u8, component, ".") or std.mem.eql(u8, component, "..");
+            // No entry, so neither hidden nor ignored, and no link back to
+            // an ancestor.
+            const relative = isRelative(component);
             if (!options.hidden and component[0] == '.' and !relative) {
                 walk.clear(io);
                 return walk;

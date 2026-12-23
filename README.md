@@ -240,7 +240,7 @@ offset and the reason.
 | `pattern.base()` | The literal leading directories a walk of the pattern starts from |
 | `pattern.captureCache(gpa)` | Allocates a tagged program and scratch once; the pattern must outlive the cache |
 | `pattern.captures(cache, subject, out)` | Greedy byte ranges in lexical opening order; unselected items are null, empty captures have equal offsets; allocates nothing |
-| `Walk.open(gpa, io, dir, matcher, options)` | Starts a filesystem walk at the base of a Pattern that neither folds case nor composes, else at `dir`, pruning with `leadsTo`; a matcher borrows a Pattern or a Set and its dedicated cache |
+| `Walk.open(gpa, io, dir, matcher, options)` | Starts a filesystem walk at a Pattern’s base (of one that folds case or composes, only its leading `.` and `..`), or at `dir` for a Set, pruning with `leadsTo`; a matcher borrows a Pattern or a Set and its dedicated cache |
 | `walk.next(io)`, `walk.deinit(io)` | Next borrowed path, or release owned directories and buffers |
 | `expand(gpa, io, dir, matcher, options)` | Owned paths in a `Paths` result; release with `paths.deinit()` |
 | `Set.Builder.add(pattern, entry)` | Adds an entry and returns a `Set.Index`; `entry.dir_only` matches directories only |
