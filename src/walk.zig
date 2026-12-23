@@ -32,7 +32,9 @@ pub const Matcher = union(enum) {
     fn separator(m: Matcher) ?u8 {
         return switch (m) {
             .pattern => |p| p.options.syntax.separator,
-            .set => |s| s.set.separator,
+            // A set of no entries has no separator of its own, and leads
+            // nowhere by any.
+            .set => |s| if (s.set.len().raw() == 0) '/' else s.set.separator,
             .everything => '/',
         };
     }

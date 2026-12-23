@@ -147,6 +147,22 @@ test "complete Walk propagates directory read faults and closes its handles" {
     try expect.equal(@as(u64, 1), fault.count(.dirRead));
 }
 
+test "complete Walk with a set of no entries returns nothing" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tree(io, tmp.dir);
+    var b: sweep.Set.Builder = .init(gpa);
+    defer b.deinit();
+    var set = try b.build();
+    defer set.deinit();
+    var cache: sweep.Set.Cache = try .init(gpa, &set, .{});
+    defer cache.deinit();
+    var paths = try walking.expand(gpa, io, tmp.dir, .{ .set = .{ .set = &set, .cache = &cache } }, .{});
+    defer paths.deinit();
+    try pathsEqual(&paths, &.{});
+}
+
 test "complete Walk in lexical order keeps the matches read before an error" {
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});

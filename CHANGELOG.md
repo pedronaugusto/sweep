@@ -39,6 +39,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Building a `Set` that runs out of memory while it hashes suffixes of several components (`**/a/b`) frees every table it built.
 - `Set.ancestors` takes what leads further from the hashes of its one pass, where each step hashed the path again from its start.
 - A `Walk` in lexical order that returned an error and is asked again returns every match it had read before the error, in order with those after it.
+- A walk with a `Set` of no entries returns nothing, where it failed with `error.InvalidSeparator`.
 
 ## [0.4.4] - 2026-12-20
 
