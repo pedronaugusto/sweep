@@ -96,6 +96,11 @@ test "complete editorconfig decimal intervals do not expand" {
     for ([_][]const u8{ "3", "9", "10", "99", "120", "+60" }) |subject| try agrees("{3..120}", subject, o, true);
     for ([_][]const u8{ "2", "121", "060", "-3" }) |subject| try agrees("{3..120}", subject, o, false);
     try agrees("x{1..3}", "x2", .{ .syntax = .{ .numeric_ranges = true } }, true);
+    const composed: sweep.Options = .{ .syntax = .{ .numeric_ranges = true }, .normalization = .nfc };
+    try agrees("x{1..3}", "x2", composed, true);
+    try agrees("x{1..3}", "x{1..3}", composed, false);
+    try agrees("x{1..}", "x{1..}", composed, true);
+    try expect.failure(error.InvalidPattern, sweep.match("x{3..1}", "x{3..1}", composed));
     try agrees("v{-12..12}.c", "v-10.c", o, true);
     try agrees("v{-12..12}.c", "v0.c", o, true);
     try agrees("v{-12..12}.c", "v13.c", o, false);

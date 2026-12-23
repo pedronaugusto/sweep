@@ -35,6 +35,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Under `bracket_separator_literal`, and so in the editorconfig preset, an escaped `[` or `]` opens and closes no bracket for the basename rule: `\[draft/notes.md` holds a separator and is anchored.
 - With extglobs on, the last star of a run before a `(` opens the group: `a**(b)` is a star and then `*(b)`, and matches `abb`.
 - A `**` that ends an extglob alternative, or stands before a group, is a globstar where the group written out makes it a whole component, as inside braces: `@(src/**|lib)` matches `src/a/b`.
+- With `normalization = .nfc` a numeric interval is one without `braces` as well: under `numeric_ranges` alone `x{1..3}` matches `x2`.
 
 ## [0.4.4] - 2026-12-20
 

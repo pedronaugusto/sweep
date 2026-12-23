@@ -238,6 +238,8 @@ const Parser = struct {
         if (sx.escape and c == '\\') return at + 1 < p.pattern.len;
         if (p.reading.isSeparator(c) or (sx.alternate_separator != null and c == sx.alternate_separator.?) or c == '*' or c == '?' or (c == '[' and sx.brackets != .none)) return false;
         if (sx.braces and (c == '{' or c == '}' or (c == ',' and p.depth > 0))) return false;
+        // An interval, or one `items` refuses.
+        if (sx.numeric_ranges and c == '{') if ((integer.read(p.pattern, at) catch return false) != null) return false;
         if (sx.extglob and (c == ')' or c == '|' or (at + 1 < p.pattern.len and p.pattern[at + 1] == '(' and std.mem.findScalar(u8, "!+@", c) != null))) return false;
         return true;
     }
