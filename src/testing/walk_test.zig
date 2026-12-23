@@ -183,7 +183,7 @@ test "complete Walk in lexical order keeps the matches read before an error" {
     for ([_][]const u8{ "a", "b", "c" }) |name| {
         var buf: [8]u8 = undefined;
         try tmp.dir.createDirPath(io, name);
-        try tmp.dir.writeFile(io, .{ .sub_path = try std.fmt.bufPrint(&buf, "{s}/x.c", .{name}), .data = "" });
+        try tmp.dir.writeFile(io, .{ .sub_path = try std.mem.print(&buf, "{s}/x.c", .{name}), .data = "" });
     }
     var p: sweep.Pattern = try .compile(gpa, "**/*.c", .{});
     defer p.deinit();
