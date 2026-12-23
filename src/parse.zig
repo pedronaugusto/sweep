@@ -82,6 +82,25 @@ const Last = enum {
 
 const Tri = enum { yes, no, maybe };
 
+/// Where reading a bracket stands between two members.
+const Place = struct {
+    at: usize,
+    /// git's `prev`: the last member that may open a range, 0 for none.
+    prev: Code = 0,
+
+    /// Whether what follows is read alike from both: of `prev`, only its
+    /// being there decides how.
+    fn same(a: Place, b: Place) bool {
+        return a.at == b.at and (a.prev != 0) == (b.prev != 0);
+    }
+};
+
+/// One member read from a bracket.
+const Member = struct {
+    is: union(enum) { single: Code, range: Code, posix: class_mod.Posix },
+    next: Place,
+};
+
 const Parser = struct {
     b: *Builder,
     pattern: []const u8,
@@ -91,6 +110,19 @@ const Parser = struct {
     last: Last = .start,
     /// Where parsing stands, for a diagnostic.
     at: usize = 0,
+    /// Places from which a bracket was read to the pattern's end and never
+    /// closed: one read as far as any of them does not close either. They
+    /// move along with the brackets, so at most three differ, by whether a
+    /// member may open a range here or a range ends here.
+    lost: [3]Place = undefined,
+    lost_len: usize = 0,
+    /// The first `]` at or after `closer_from`, or the pattern's end.
+    closer_from: usize = 0,
+    closer_at: usize = 0,
+    /// Before here a bracket holds no unescaped separator.
+    plain_to: usize = 0,
+    /// Members read and bytes looked over for a bracket's end.
+    reads: u64 = 0,
 
     const RunError = error{ Full, InvalidPattern };
 
@@ -124,7 +156,7 @@ const Parser = struct {
                 continue;
             }
             if (extended and sx.extglob and c == '!' and i + 1 < pattern.len and pattern[i + 1] == '(') return p.fail(.unsupported_extglob, i);
-            const literal_bracket = if (extended and c == '[' and sx.brackets != .none and sx.bracket_separator_literal) separatorBracket(pattern, i, sx) else null;
+            const literal_bracket = if (extended and c == '[' and sx.brackets != .none and sx.bracket_separator_literal) p.separatorBracket(i) else null;
             const interval = if (extended and c == '{' and sx.numeric_ranges) integer.read(pattern, i) catch return p.fail(.invalid_range, i) else null;
             const extglob: ?FrameKind = if (extended and sx.extglob and i + 1 < pattern.len and pattern[i + 1] == '(') extglobKind(c) else null;
             const group = ((sx.braces and c == '{') or interval != null) or extglob != null;
@@ -387,45 +419,25 @@ const Parser = struct {
         const b = p.b;
         if (b.class_len >= b.classes.len) return error.Full;
         var filler: class_mod.Filler = .init(b.ranges, aegis.int.cast(u32, b.range_len) catch return error.Full, p.options.case);
-        var at = i + 1;
-        if (at < pattern.len and (pattern[at] == '!' or pattern[at] == '^')) at += 1;
-        const negated = at > i + 1;
-        // git's `prev`: the last member that may open a range, 0 for none.
-        var prev: Code = 0;
-        while (true) {
-            if (at >= pattern.len) return p.unclosed(i);
-            const c = pattern[at];
-            var current: Code = undefined;
-            var step: usize = 1;
-            if (c == '-' and prev != 0 and at + 1 < pattern.len and pattern[at + 1] != ']') {
-                at += 1;
-                const high = try p.member(normalized, at);
-                filler.range(prev, high.code);
-                current = 0;
-                step = high.len;
-            } else if (c == '[' and at + 1 < pattern.len and pattern[at + 1] == ':') {
-                const name_start = at + 2;
-                const end = std.mem.findScalarPos(u8, pattern, name_start, ']') orelse return p.unclosed(i);
-                if (end < name_start + 1 or pattern[end - 1] != ':') {
-                    // No `:]`: the `[` is a member, and the `:` is next.
-                    filler.single('[');
-                    current = '[';
-                } else {
-                    const named = class_mod.Posix.named(pattern[name_start .. end - 1]) orelse
-                        return p.fail(.unknown_class, at);
-                    filler.posix(named);
-                    at = end;
-                    current = 0;
-                }
-            } else {
-                const u = try p.member(normalized, at);
-                filler.single(u.code);
-                current = u.code;
-                step = u.len;
+        const negated = i + 1 < pattern.len and (pattern[i + 1] == '!' or pattern[i + 1] == '^');
+        const start: Place = .{ .at = i + 1 + @as(usize, @intFromBool(negated)) };
+        if (try p.isLost(normalized, p.lost[0..p.lost_len], start)) return p.unclosed(i);
+        var lost = p.lost;
+        var from = start;
+        const closed = while (true) {
+            const read = try p.readMember(normalized, from) orelse break false;
+            switch (read.is) {
+                .single => |code| filler.single(code),
+                .range => |high| filler.range(from.prev, high),
+                .posix => |named| filler.posix(named),
             }
-            prev = current;
-            at += step;
-            if (at < pattern.len and pattern[at] == ']') break;
+            from = read.next;
+            if (from.at < pattern.len and pattern[from.at] == ']') break true;
+            if (try p.isLost(normalized, lost[0..p.lost_len], from)) break false;
+        };
+        if (!closed) {
+            p.lose(start);
+            return p.unclosed(i);
         }
         // Folding letter separators still permits their other case. The
         // consuming predicate excludes the raw separator independently.
@@ -437,7 +449,93 @@ const Parser = struct {
         _ = try b.emit(.class, @intCast(b.class_len));
         b.class_len += 1;
         p.last = .other;
-        return at + 1;
+        return from.at + 1;
+    }
+
+    /// The bracket member at `from`, or null when the pattern ends first.
+    fn readMember(p: *Parser, comptime normalized: bool, from: Place) RunError!?Member {
+        const pattern = p.pattern;
+        const at = from.at;
+        if (at >= pattern.len) return null;
+        p.reads += 1;
+        const c = pattern[at];
+        if (c == '-' and from.prev != 0 and at + 1 < pattern.len and pattern[at + 1] != ']') {
+            const high = try p.member(normalized, at + 1);
+            return .{ .is = .{ .range = high.code }, .next = .{ .at = at + 1 + high.len } };
+        }
+        if (c == '[' and at + 1 < pattern.len and pattern[at + 1] == ':') {
+            const name_start = at + 2;
+            const end = p.closer(name_start) orelse return null;
+            // No `:]`: the `[` is a member, and the `:` is next.
+            if (end < name_start + 1 or pattern[end - 1] != ':')
+                return .{ .is = .{ .single = '[' }, .next = .{ .at = at + 1, .prev = '[' } };
+            const named = class_mod.Posix.named(pattern[name_start .. end - 1]) orelse
+                return p.fail(.unknown_class, at);
+            return .{ .is = .{ .posix = named }, .next = .{ .at = end + 1 } };
+        }
+        const u = try p.member(normalized, at);
+        return .{ .is = .{ .single = u.code }, .next = .{ .at = at + u.len, .prev = u.code } };
+    }
+
+    /// The first `]` at or after `from`, kept for every place up to it.
+    fn closer(p: *Parser, from: usize) ?usize {
+        if (from < p.closer_from or from > p.closer_at) {
+            p.closer_from = from;
+            p.closer_at = std.mem.findScalarPos(u8, p.pattern, from, ']') orelse p.pattern.len;
+            p.reads += p.closer_at - from;
+        }
+        return if (p.closer_at < p.pattern.len) p.closer_at else null;
+    }
+
+    /// Whether a bracket read as far as `place` is known not to close,
+    /// from `lost`, whose places are moved up to it.
+    fn isLost(p: *Parser, comptime normalized: bool, lost: []Place, place: Place) RunError!bool {
+        for (lost) |*l| {
+            while (l.at < place.at) l.* = if (try p.readMember(normalized, l.*)) |read| read.next else .{ .at = p.pattern.len };
+            if (l.same(place)) return true;
+        }
+        return false;
+    }
+
+    /// Keeps the start of a bracket that does not close, `isLost` having
+    /// moved the places kept up to it. Those that have met become one.
+    fn lose(p: *Parser, start: Place) void {
+        var kept: usize = 0;
+        for (p.lost[0..p.lost_len]) |l| {
+            const met = for (p.lost[0..kept]) |k| {
+                if (k.same(l)) break true;
+            } else l.at >= p.pattern.len;
+            if (met) continue;
+            p.lost[kept] = l;
+            kept += 1;
+        }
+        kept = @min(kept, p.lost.len - 1);
+        p.lost[kept] = start;
+        p.lost_len = kept + 1;
+    }
+
+    /// Where the bracket at `open` ends when it holds an unescaped
+    /// separator, which EditorConfig then takes literally with all of the
+    /// bracket, even one with no closing delimiter; null for any other.
+    fn separatorBracket(p: *Parser, open: usize) ?usize {
+        const sx = p.options.syntax;
+        const pattern = p.pattern;
+        const sep = sx.separator orelse return null;
+        if (open < p.plain_to) return null;
+        var i = open + 1;
+        var found = false;
+        const end = while (i < pattern.len) : (i += 1) {
+            p.reads += 1;
+            if (sx.escape and pattern[i] == '\\' and i + 1 < pattern.len) {
+                i += 1;
+                continue;
+            }
+            if (pattern[i] == ']') break i + 1;
+            if (pattern[i] == sep) found = true;
+        } else pattern.len;
+        if (found) return end;
+        p.plain_to = end;
+        return null;
     }
 
     /// A `[` with no closing `]`: an error, or a literal `[` when lenient.
@@ -497,23 +595,6 @@ const Parser = struct {
     }
 };
 
-// EditorConfig treats an unescaped slash inside a bracket literally, even
-// when the bracket has no closing delimiter.
-fn separatorBracket(text: []const u8, open: usize, sx: syntax.Syntax) ?usize {
-    const sep = sx.separator orelse return null;
-    var i = open + 1;
-    var found = false;
-    while (i < text.len) : (i += 1) {
-        if (sx.escape and text[i] == '\\' and i + 1 < text.len) {
-            i += 1;
-            continue;
-        }
-        if (text[i] == ']') return if (found) i + 1 else null;
-        if (text[i] == sep) found = true;
-    }
-    return if (found) text.len else null;
-}
-
 fn pairedBraces(text: []const u8, sx: syntax.Syntax) bool {
     var depth: usize = 0;
     var at: usize = 0;
@@ -542,5 +623,37 @@ fn extglobKind(c: u8) ?FrameKind {
         '+' => .one_more,
         '@' => .one,
         else => null,
+    };
+}
+
+test "lenient brackets that never close are read in time linear in the pattern" {
+    const gpa = std.testing.allocator;
+    const literal: syntax.Syntax = .{ .brackets = .lenient, .bracket_separator_literal = true };
+    const every = [_]syntax.Options{
+        .{ .syntax = .posix },
+        .{ .syntax = .posix, .normalization = .nfc },
+        .{ .syntax = literal },
+    };
+    const heads = [_][]const u8{ "[", "[a", "[-", "[--", "[!", "[[-", "[:", "[\\]", "[a-\\]-", "[:\\]", "[\u{e9}-" };
+    for (every) |options| for (heads) |head| for ([_][]const u8{ "", "x[:alpha:]", "/" }) |tail| {
+        const count = 2048;
+        var text: std.ArrayList(u8) = .empty;
+        defer text.deinit(gpa);
+        for (0..count) |_| try text.appendSlice(gpa, head);
+        try text.appendSlice(gpa, tail);
+        const len = text.items.len;
+        // A literal is at most two nodes, and no group is opened.
+        const nodes = try gpa.alloc(program.Node, 2 * len + 8);
+        defer gpa.free(nodes);
+        const classes = try gpa.alloc(program.Class, len);
+        defer gpa.free(classes);
+        const ranges = try gpa.alloc(program.Range, 4 * len);
+        defer gpa.free(ranges);
+        var b: Builder = .{ .nodes = nodes, .classes = classes, .ranges = ranges, .frames = &.{} };
+        var p: Parser = .{ .b = &b, .pattern = text.items, .options = options, .reading = .of(options) };
+        // A `[:` that a far `:]` ends names no class.
+        p.run(.{}) catch |err| if (err != error.InvalidPattern) return err;
+        errdefer std.debug.print("{s} {d} times, then {s}\n", .{ head, count, tail });
+        try std.testing.expect(p.reads <= 16 * len);
     };
 }

@@ -7,6 +7,7 @@ test {
     _ = @import("complete_property_test.zig");
     _ = @import("performance_test.zig");
     _ = @import("../class.zig");
+    _ = @import("../parse.zig");
     _ = @import("../helpers.zig");
     _ = @import("../match.zig");
     _ = @import("../direct.zig");
