@@ -512,6 +512,32 @@ test "a checker asks the levels above a path, however many it has read" {
     try expect.equal(2, asked);
 }
 
+test "a directory one of whose files fails adds none of them, however often it is asked" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try write(io, tmp.dir, "a/.gitignore", "*.log\n");
+    // A directory where the second file is.
+    try tmp.dir.createDirPath(io, "a/.ignore");
+    const names: []const []const u8 = &.{ ".gitignore", ".ignore" };
+    var c: ignore.Checker = .init(.init(gpa, .{ .file_names = names }), tmp.dir);
+    defer c.deinit();
+    for (0..2) |_| {
+        try std.testing.expect(std.meta.isError(c.match(io, "a/x.log", .file)));
+        try expect.equal(0, c.stack.levels.items.len);
+    }
+    // A file skipped before the one that fails is not listed either.
+    const fault = try shake.FaultIo.init(gpa, io, .{ .plan = &.{
+        .{ .at = .{ .nth = .{ .call = .dirOpenFile, .n = 1 } }, .fault = .{ .fail = error.AccessDenied } },
+        .{ .at = .{ .nth = .{ .call = .dirOpenFile, .n = 2 } }, .fault = .{ .fail = error.Canceled } },
+    } });
+    defer fault.deinit();
+    var stack: ignore.Stack = .init(gpa, .{ .file_names = names, .unreadable = .skip });
+    defer stack.deinit();
+    try expect.failure(error.Canceled, stack.addDirectory(fault.io(), tmp.dir, ""));
+    try expect.equal(0, stack.skipped().len);
+}
+
 test "a checker hands its stack back with every level it read, the caller's first" {
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});

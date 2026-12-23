@@ -251,8 +251,15 @@ pub const Stack = struct {
 
     /// A directory's ignore files (`Options.file_names`), each a level of
     /// group `directory` relative to `base`. `dir` is that directory; a
-    /// file there is read only as a file, never through a link.
+    /// file there is read only as a file, never through a link. On an error
+    /// nothing was added, of the files read before it either.
     pub fn addDirectory(s: *Stack, io: Io, dir: Io.Dir, base: []const u8) FileError!void {
+        const levels = s.mark();
+        const skips = s.skips.items.len;
+        errdefer {
+            s.popTo(levels);
+            while (s.skips.items.len > skips) s.gpa.free(s.skips.pop().?.source);
+        }
         for (s.options.file_names) |name| {
             const source = try joined(s.gpa, base, name);
             defer s.gpa.free(source);
