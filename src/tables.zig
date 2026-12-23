@@ -259,21 +259,31 @@ pub const Strategies = struct {
     /// Whether a strategy could match below `dir` (`""` is the root). In
     /// text mode the subject is `dir` then anything.
     pub fn leadsTo(s: *const Strategies, dir: []const u8, reading: Reading) bool {
-        if (!s.basename.isEmpty() or !s.extension.isEmpty() or s.suffixes.len > 0) return true;
-        const sep: ?u8 = if (reading.separator != null and dir.len > 0) strategy_mod.separatorByte(reading) else null;
-        if (startsWithAny(s.exact_sorted, reading, dir, sep)) return true;
-        if (startsWithAny(s.prefix_sorted, reading, dir, sep)) return true;
-        if (startsWithAny(s.component_sorted, reading, dir, sep)) return true;
-        const sep_byte = sep orelse return false;
+        if (s.leadsByKeys(dir, reading)) return true;
         if (s.prefix.isEmpty()) return false;
+        const sep = separatorAfter(dir, reading) orelse return false;
         // A prefix key that `dir` and its separator start with.
         var h: u64 = 0;
         for (dir, 0..) |b, i| {
             h = roll(h, canonical(reading, b));
-            if (b != sep_byte) continue;
+            if (b != sep) continue;
             if (s.prefix.find(reading, h, dir[0 .. i + 1]) != null) return true;
         }
-        return s.prefixWithSep(reading, roll(h, sep_byte), dir, sep_byte);
+        return s.prefixWithSep(reading, roll(h, sep), dir, sep);
+    }
+
+    /// Whether a key starts with `dir`, or is one that ends a path anywhere.
+    fn leadsByKeys(s: *const Strategies, dir: []const u8, reading: Reading) bool {
+        if (!s.basename.isEmpty() or !s.extension.isEmpty() or s.suffixes.len > 0) return true;
+        const sep = separatorAfter(dir, reading);
+        return startsWithAny(s.exact_sorted, reading, dir, sep) or
+            startsWithAny(s.prefix_sorted, reading, dir, sep) or
+            startsWithAny(s.component_sorted, reading, dir, sep);
+    }
+
+    /// The byte between `dir` and what is below it: none at the root.
+    fn separatorAfter(dir: []const u8, reading: Reading) ?u8 {
+        return if (reading.separator != null and dir.len > 0) strategy_mod.separatorByte(reading) else null;
     }
 
     /// Whether `dir ++ sep`, whose hash is `h`, is a prefix key; there is
@@ -393,6 +403,15 @@ pub const Probe = struct {
             } else p.extension = roll(p.extension, c);
         }
         if (runtime_safety) p.rolls += 2 * (to - from);
+    }
+
+    /// `Strategies.leadsTo` for `dir`, the prefix fed, without reading it
+    /// again: `entered` is whether a prefix entry was offered on the way.
+    pub fn leadsTo(p: *const Probe, s: *const Strategies, dir: []const u8, reading: Reading, entered: bool) bool {
+        if (entered or s.leadsByKeys(dir, reading)) return true;
+        if (s.prefix.isEmpty()) return false;
+        const sep = Strategies.separatorAfter(dir, reading) orelse return false;
+        return s.prefixWithSep(reading, roll(p.full, sep), dir, sep);
     }
 
     /// Offers the entries the prefix `subject[0..end]` matches as a whole,

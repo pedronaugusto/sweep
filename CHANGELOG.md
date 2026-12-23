@@ -37,6 +37,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A `**` that ends an extglob alternative, or stands before a group, is a globstar where the group written out makes it a whole component, as inside braces: `@(src/**|lib)` matches `src/a/b`.
 - With `normalization = .nfc` a numeric interval is one without `braces` as well: under `numeric_ranges` alone `x{1..3}` matches `x2`.
 - Building a `Set` that runs out of memory while it hashes suffixes of several components (`**/a/b`) frees every table it built.
+- `Set.ancestors` takes what leads further from the hashes of its one pass, where each step hashed the path again from its start.
 
 ## [0.4.4] - 2026-12-20
 

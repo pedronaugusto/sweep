@@ -426,7 +426,7 @@ pub const Set = struct {
                 if (if (kind == .dir) pc.components.any else pc.components.file) |index| acc.offer(index);
                 pc.cursor.advance(subject, end);
                 pc.cursor.offer(&acc);
-                if (!leads) leads = part.strategies.leadsTo(subject[0..end], part.reading);
+                if (!leads) leads = pc.probe.leadsTo(&part.strategies, subject[0..end], part.reading, pc.prefixes.any != null);
                 // The empty prefix is the root: nothing to cross into it.
                 const sep = part.reading.separator;
                 const automaton_leads = if (end == 0 or sep == null) pc.cursor.alive() else pc.cursor.separator(sep.?);
