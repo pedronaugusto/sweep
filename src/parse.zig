@@ -515,16 +515,16 @@ const Parser = struct {
         p.lost_len = kept + 1;
     }
 
-    /// Where the bracket at `open` ends when it holds an unescaped
+    /// Where the bracket at `start` ends when it holds an unescaped
     /// separator, which EditorConfig then takes literally with all of the
     /// bracket, even one with no closing delimiter; null for any other.
-    fn separatorBracket(p: *Parser, open: usize) ?usize {
+    fn separatorBracket(p: *Parser, start: usize) ?usize {
         const sx = p.options.syntax;
         const pattern = p.pattern;
         const sep = sx.separator orelse return null;
         const other = sx.alternate_separator orelse sep;
-        if (open < p.plain_to) return null;
-        var i = open + 1;
+        if (start < p.plain_to) return null;
+        var i = start + 1;
         var found = false;
         const end = while (i < pattern.len) : (i += 1) {
             p.reads += 1;
