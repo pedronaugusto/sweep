@@ -34,6 +34,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `ignore.Stack.addDirectory` adds nothing when one of the directory's files fails, neither the levels nor the skipped files of those read before it, so a `Checker` asked again after an error holds each level once.
 - Under `bracket_separator_literal`, and so in the editorconfig preset, an escaped `[` or `]` opens and closes no bracket for the basename rule: `\[draft/notes.md` holds a separator and is anchored.
 - With extglobs on, the last star of a run before a `(` opens the group: `a**(b)` is a star and then `*(b)`, and matches `abb`.
+- A `**` that ends an extglob alternative, or stands before a group, is a globstar where the group written out makes it a whole component, as inside braces: `@(src/**|lib)` matches `src/a/b`.
 
 ## [0.4.4] - 2026-12-20
 

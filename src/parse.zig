@@ -372,6 +372,10 @@ const Parser = struct {
             ',' => if (p.depth > 0) return .maybe,
             else => {},
         };
+        if (sx.extglob) {
+            if (p.depth > 0 and (pattern[at] == '|' or pattern[at] == ')')) return .maybe;
+            if (extglobKind(pattern[at]) != null and at + 1 < pattern.len and pattern[at + 1] == '(') return .maybe;
+        }
         return .no;
     }
 

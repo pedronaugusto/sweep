@@ -42,6 +42,21 @@ test "complete regular extglob optional, repeat, alternate and nesting" {
     try expect.failure(error.InvalidPattern, sweep.match("!(a)", "a", o));
 }
 
+test "a globstar at a group's boundary is judged by what the group is written out as" {
+    const o: sweep.Options = .{ .syntax = .{ .extglob = true } };
+    try agrees("@(src/**|lib)", "src/a/b", o, true);
+    try agrees("@(lib|src/**)", "src/a/b", o, true);
+    try agrees("@(src/**|lib)", "lib/a", o, false);
+    try agrees("@(src/**|lib).c", "src/a/b.c", o, false);
+    try agrees("@(src/**|lib).c", "src/a.c", o, true);
+    try agrees("@(src/**|lib)/c", "src/a/b/c", o, true);
+    try agrees("@(src/**|lib)/c", "src/c", o, true);
+    try agrees("src/**@(/a|b)", "src/x/y/a", o, true);
+    try agrees("src/**@(/a|b)", "src/x/y/b", o, false);
+    try agrees("src/**@(/a|b)", "src/xb", o, true);
+    try agrees("src/**?(/a)", "src/x/y", o, true);
+}
+
 test "complete compiled direct eligibility respects custom separators" {
     const options: sweep.Options = .{ .syntax = .{ .separator = ':' } };
     try agrees("a*:*", "ax:dir:child", options, false);
