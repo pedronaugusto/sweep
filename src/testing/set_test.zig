@@ -316,6 +316,28 @@ fn setOf(lines: []const []const u8, options: sweep.Options) !Set {
     return builder.build();
 }
 
+test "a set tells apart more scalars than sixteen bits count" {
+    const first = 0x10000;
+    const count = 66_000;
+    var text: std.ArrayList(u8) = .empty;
+    defer text.deinit(gpa);
+    var buf: [4]u8 = undefined;
+    for (0..count) |i| {
+        try text.append(gpa, if (i == 0) '{' else ',');
+        const len = try std.unicode.utf8Encode(@intCast(first + i), &buf);
+        try text.appendSlice(gpa, buf[0..len]);
+    }
+    try text.append(gpa, '}');
+    var set = try setOf(&.{text.items}, .{ .syntax = .glob });
+    defer set.deinit();
+    var cache: Set.Cache = try .init(gpa, &set, .{});
+    defer cache.deinit();
+    for ([_]usize{ 0, 1, 65_534, 65_535, 65_536, count - 1, count }) |i| {
+        const len = try std.unicode.utf8Encode(@intCast(first + i), &buf);
+        try expect.equal(i < count, set.any(&cache, buf[0..len], .file));
+    }
+}
+
 test "a few entries are scanned and many are not" {
     var names: [scan.max_entries + 1][8]u8 = undefined;
     var lines: [names.len][]const u8 = undefined;

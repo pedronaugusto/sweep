@@ -336,7 +336,7 @@ pub const Cache = struct {
 
     /// The state after `id` consumes `code`. Adds to `steps` one for a
     /// known transition, or the states closed to build a new one.
-    fn next(c: *Cache, id: u32, class: u16, code: unit.Code, steps: *u64) u32 {
+    fn next(c: *Cache, id: u32, class: u32, code: unit.Code, steps: *u64) u32 {
         const row = c.states[id].row + class;
         const known = c.arena[row];
         if (known != unknown) {

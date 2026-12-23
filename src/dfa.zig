@@ -18,14 +18,15 @@ const Code = unit.Code;
 /// Unit classes: codes no node of the program tells apart share a class,
 /// and a DFA keeps one transition per class.
 pub const Classes = struct {
-    /// The class of each code below 256.
+    /// The class of each code below 256. Classes are numbered in code
+    /// order, so these are all below 256 however many there are.
     low: [256]u16,
     unicode: bool,
     separator: ?Code,
     /// Codes from 256 on: the start of each run of codes in one class,
     /// ascending, and the run's class.
     starts: []u32,
-    ids: []u16,
+    ids: []u32,
     /// One code of each class.
     reps: []Code,
 
@@ -33,7 +34,7 @@ pub const Classes = struct {
         return c.reps.len;
     }
 
-    pub fn of(c: *const Classes, raw: Code) u16 {
+    pub fn of(c: *const Classes, raw: Code) u32 {
         if (raw < 256) return c.low[raw];
         const code = if (c.unicode) unicode.fold(raw) else raw;
         if (code < 256) {
@@ -59,6 +60,21 @@ pub const Classes = struct {
 
     /// The classes of `p`.
     pub fn init(gpa: Allocator, p: Program) Allocator.Error!Classes {
+        // The literals, each once: those below 256 by code, the rest sorted.
+        var low: [256]bool = @splat(false);
+        var high: std.ArrayList(Code) = .empty;
+        defer high.deinit(gpa);
+        for (p.nodes) |node| if (node.op == .lit) {
+            if (node.arg < low.len) low[node.arg] = true else try high.append(gpa, @intCast(node.arg));
+        };
+        std.mem.sortUnstable(Code, high.items, {}, std.sort.asc(Code));
+        var literals: usize = 0;
+        for (high.items) |code| {
+            if (literals > 0 and high.items[literals - 1] == code) continue;
+            high.items[literals] = code;
+            literals += 1;
+        }
+        high.items.len = literals;
         // Runs above 255 begin where any class range, literal or the
         // separator begins or ends.
         var bounds: std.ArrayList(u32) = .empty;
@@ -66,7 +82,7 @@ pub const Classes = struct {
         try bounds.append(gpa, 256);
         if (p.reading.utf8) {
             for (p.ranges) |r| try bounds.appendSlice(gpa, &.{ r.lo, r.hi + 1 });
-            for (p.nodes) |node| if (node.op == .lit and node.arg >= 256) try bounds.appendSlice(gpa, &.{ node.arg, node.arg + 1 });
+            for (high.items) |code| try bounds.appendSlice(gpa, &.{ code, @as(u32, code) + 1 });
             if (p.reading.separator) |s| if (s >= 256) try bounds.appendSlice(gpa, &.{ s, s + 1 });
         }
         std.mem.sortUnstable(u32, bounds.items, {}, std.sort.asc(u32));
@@ -102,33 +118,24 @@ pub const Classes = struct {
         defer gpa.free(reps);
         for (reps[0..256], 0..) |*r, i| r.* = @intCast(i);
         for (reps[256..], bounds.items) |*r, b| r.* = @intCast(b);
-        const ids = try gpa.alloc(u16, elements);
+        const ids = try gpa.alloc(u32, elements);
         defer gpa.free(ids);
-        @memset(ids, 0);
-        var classes: u16 = 1;
         var refiner: Refiner = try .init(gpa, reps, p.reading);
         defer refiner.deinit(gpa);
-        // Every distinction a node makes.
+        // Every distinction a node makes: the literals' together, in one
+        // pass however many there are, then each other one's.
+        var classes = refiner.literals(ids, &low, high.items);
         classes = refiner.split(ids, classes, reps, p, .separator, 0);
         classes = refiner.split(ids, classes, reps, p, .dot, 0);
-        // A literal already split on leaves the classes as they are.
-        var split_on: [256]bool = @splat(false);
-        for (p.nodes, 0..) |node, k| switch (node.op) {
-            .lit => {
-                if (node.arg < split_on.len) {
-                    if (split_on[node.arg]) continue;
-                    split_on[node.arg] = true;
-                }
-                classes = refiner.split(ids, classes, reps, p, .literal, k);
-            },
-            .class => classes = refiner.split(ids, classes, reps, p, .class, k),
-            else => {},
+        for (p.nodes, 0..) |node, k| if (node.op == .class) {
+            classes = refiner.split(ids, classes, reps, p, .class, k);
         };
         var out: Classes = .{ .low = undefined, .unicode = p.reading.unicode, .separator = p.reading.separator, .starts = &.{}, .ids = &.{}, .reps = &.{} };
-        @memcpy(&out.low, ids[0..256]);
+        // safe: the low codes come first, and classes are numbered as met.
+        for (&out.low, ids[0..256]) |*class, id| class.* = @intCast(id);
         out.starts = try gpa.dupe(u32, bounds.items);
         errdefer gpa.free(out.starts);
-        out.ids = try gpa.dupe(u16, ids[256..]);
+        out.ids = try gpa.dupe(u32, ids[256..]);
         errdefer gpa.free(out.ids);
         out.reps = try gpa.alloc(Code, classes);
         var i = elements;
@@ -142,15 +149,19 @@ pub const Classes = struct {
 
 const class_max: u32 = @import("class.zig").max_code;
 
-const Predicate = enum { separator, dot, literal, class };
+const Predicate = enum { separator, dot, class };
 
-/// Partition refinement: each predicate splits every class in two.
+/// Partition refinement: the literals name the first classes, and each
+/// predicate then splits every class in two. There is an element for each
+/// low code and each run at most, so a `u32` counts the classes.
 const Refiner = struct {
-    map: []u16,
+    map: []u32,
     canonical: []Code,
 
+    const none = std.math.maxInt(u32);
+
     fn init(gpa: Allocator, reps: []const Code, reading: program_mod.Reading) Allocator.Error!Refiner {
-        const map = try gpa.alloc(u16, 2 * reps.len);
+        const map = try gpa.alloc(u32, 2 * reps.len);
         errdefer gpa.free(map);
         const canonical = try gpa.alloc(Code, reps.len);
         for (canonical, reps) |*out, raw| out.* = reading.canonical(raw);
@@ -163,10 +174,35 @@ const Refiner = struct {
         r.* = undefined;
     }
 
-    fn split(r: *Refiner, ids: []u16, classes: u16, reps: []const Code, p: Program, predicate: Predicate, k: usize) u16 {
-        const none = std.math.maxInt(u16);
+    /// The first partition: a class for the elements each literal takes,
+    /// and one for those no literal takes.
+    fn literals(r: *Refiner, ids: []u32, low: *const [256]bool, high: []const Code) u32 {
+        // Slot 0 is no literal's. Each literal above 255 begins a run of
+        // its own, so the map holds a slot for each.
+        const slots = r.map[0 .. 1 + low.len + high.len];
+        @memset(slots, none);
+        var next: u32 = 0;
+        for (ids, r.canonical) |*id, canonical| {
+            const literal: ?usize = if (canonical < low.len)
+                (if (low[canonical]) canonical else null)
+            else if (std.sort.binarySearch(Code, high, canonical, order)) |at| low.len + at else null;
+            const slot = &slots[if (literal) |at| 1 + at else 0];
+            if (slot.* == none) {
+                slot.* = next;
+                next += 1;
+            }
+            id.* = slot.*;
+        }
+        return next;
+    }
+
+    fn order(code: Code, item: Code) std.math.Order {
+        return std.math.order(code, item);
+    }
+
+    fn split(r: *Refiner, ids: []u32, classes: u32, reps: []const Code, p: Program, predicate: Predicate, k: usize) u32 {
         @memset(r.map[0 .. 2 * @as(usize, classes)], none);
-        var next: u16 = 0;
+        var next: u32 = 0;
         for (ids, reps, r.canonical) |*id, code, canonical| {
             const in = holds(p, predicate, k, code, canonical);
             const slot = &r.map[2 * @as(usize, id.*) + @intFromBool(in)];
@@ -184,7 +220,6 @@ const Refiner = struct {
         return switch (predicate) {
             .separator => r.isSeparator(code),
             .dot => code == '.',
-            .literal => canonical == p.nodes[k].arg,
             .class => p.classes[p.nodes[k].arg].contains(p.ranges, canonical),
         };
     }

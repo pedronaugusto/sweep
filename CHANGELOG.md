@@ -19,6 +19,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - An ignore file that begins with a UTF-8 byte order mark keeps its first pattern, as in git: the mark was read as part of it, so that line matched nothing.
+### Fixed
+
+- A `Set` tells apart any number of distinct scalars: its unit classes are counted in 32 bits, where a reading with more than 65,535 of them could not be built. The literals divide the scalars in one pass, so building a UTF-8 set no longer takes time proportional to the square of its non-ASCII literals.
 
 ## [0.4.4] - 2026-12-20
 
