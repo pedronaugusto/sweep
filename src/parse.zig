@@ -241,10 +241,13 @@ const Parser = struct {
         while (it.next()) |cp| try p.literal(cp, p.options.case == .ascii_git and p.pattern[start] == '\\');
         return end;
     }
+    /// The bracket member at `at` and the bytes it spans, its escape
+    /// included. A backslash that ends the pattern quotes nothing.
     fn member(p: *Parser, comptime normalized: bool, at: usize) RunError!struct { code: Code, len: usize } {
         if (!normalized) {
-            const u = p.decode(at);
-            return .{ .code = u.code, .len = u.len };
+            const escaped = p.options.syntax.escape and p.pattern[at] == '\\' and at + 1 < p.pattern.len;
+            const u = p.decode(at + @intFromBool(escaped));
+            return .{ .code = u.code, .len = u.len + @as(usize, @intFromBool(escaped)) };
         }
         var it: normal.Iterator = .init(p.pattern[at..], p.options.syntax.escape);
         const cp = it.next().?;
@@ -353,7 +356,6 @@ const Parser = struct {
 
     /// Reads the bracket at `i` and returns where parsing goes on.
     fn bracket(p: *Parser, comptime normalized: bool, i: usize) RunError!usize {
-        const sx = p.options.syntax;
         const pattern = p.pattern;
         const b = p.b;
         if (b.class_len >= b.classes.len) return error.Full;
@@ -368,21 +370,9 @@ const Parser = struct {
             const c = pattern[at];
             var current: Code = undefined;
             var step: usize = 1;
-            if (sx.escape and c == '\\') {
+            if (c == '-' and prev != 0 and at + 1 < pattern.len and pattern[at + 1] != ']') {
                 at += 1;
-                if (at >= pattern.len) return p.unclosed(i);
-                const u = try p.member(normalized, at);
-                filler.single(u.code);
-                current = u.code;
-                step = u.len;
-            } else if (c == '-' and prev != 0 and at + 1 < pattern.len and pattern[at + 1] != ']') {
-                at += 1;
-                var high = try p.member(normalized, at);
-                if (sx.escape and pattern[at] == '\\') {
-                    at += 1;
-                    if (at >= pattern.len) return p.unclosed(i);
-                    high = try p.member(normalized, at);
-                }
+                const high = try p.member(normalized, at);
                 filler.range(prev, high.code);
                 current = 0;
                 step = high.len;

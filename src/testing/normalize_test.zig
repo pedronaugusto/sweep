@@ -50,6 +50,28 @@ test "NFC parsed syntax and composed wildcard boundaries" {
     try t.expect(!try sweep.match("[é]", "e\u{301}", .{}));
 }
 
+test "an escaped backslash in a bracket is a member, composed or not" {
+    const rows = [_]struct { []const u8, []const u8, bool }{
+        .{ "[\\\\]", "\\", true },
+        .{ "[\\\\]", "]", false },
+        .{ "[\\\\a]", "\\", true },
+        .{ "[\\\\a]", "a", true },
+        .{ "[\\\\\\]]", "]", true },
+        .{ "[+-\\\\]", "A", true },
+        .{ "[+-\\\\]", "\\", true },
+        .{ "[+-\\\\]", "]", false },
+        .{ "[!\\\\]", "\\", false },
+    };
+    for (rows) |r| for ([_]@TypeOf(options.normalization){ .exact, .nfc }) |mode| {
+        const opts: sweep.Options = .{ .syntax = .glob, .normalization = mode };
+        errdefer std.debug.print("{s} against {s}, {t}\n", .{ r[0], r[1], mode });
+        try expect.equal(r[2], try sweep.match(r[0], r[1], opts));
+        var p = try sweep.Pattern.compile(t.allocator, r[0], opts);
+        defer p.deinit();
+        try expect.equal(r[2], p.matches(r[1]));
+    };
+}
+
 test "Composed reads a text's backslash as a scalar like any other, at its offsets" {
     // decomposed é composes; each backslash is the text's own, never an escape.
     var it: sweep.Composed = .init("a\\e\u{301}\\\\");

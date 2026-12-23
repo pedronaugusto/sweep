@@ -24,6 +24,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A `Set` tells apart any number of distinct scalars: its unit classes are counted in 32 bits, where a reading with more than 65,535 of them could not be built. The literals divide the scalars in one pass, so building a UTF-8 set no longer takes time proportional to the square of its non-ASCII literals.
 - An ignore file that starts with a UTF-8 byte order mark has its first line read without it, as git reads one: the line's pattern matches, and a comment stays a comment.
 - A `Set.ancestors` pass that finishes on the NFA answers alike whatever else is asked of its cache between two steps: such a query makes the next step read the subject from its start again, as it does for a pass on the cache's states.
+- With `normalization = .nfc` an escaped backslash in a bracket is a member of it, alone or as a range's end (`[\\]`, `[+-\\]`), as it is without.
 
 ## [0.4.4] - 2026-12-20
 
