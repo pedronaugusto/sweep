@@ -37,15 +37,21 @@ pub fn parse(b: *Builder, pattern: []const u8, options: syntax.Options, entry: E
 }
 
 /// Whether `pattern` holds the separator byte anywhere, escaped or inside a
-/// bracket included: then `anywhere` changes nothing.
+/// bracket included, unless brackets take it literally: then `anywhere`
+/// changes nothing.
 pub fn hasSeparator(pattern: []const u8, sx: syntax.Syntax) bool {
     const sep = sx.separator orelse return true;
     if (sx.alternate_separator) |alt| if (std.mem.findScalar(u8, pattern, alt) != null) return true;
     if (!sx.bracket_separator_literal or sx.brackets == .none) return std.mem.findScalar(u8, pattern, sep) != null;
     var in_bracket = false;
-    for (pattern) |byte| {
-        if (byte == '[') in_bracket = true;
-        if (byte == ']') in_bracket = false;
+    var at: usize = 0;
+    while (at < pattern.len) : (at += 1) {
+        // An escaped `[` or `]` is a literal, which opens and closes nothing.
+        const escaped = sx.escape and pattern[at] == '\\' and at + 1 < pattern.len;
+        if (escaped) at += 1;
+        const byte = pattern[at];
+        if (byte == '[' and !escaped) in_bracket = true;
+        if (byte == ']' and !escaped) in_bracket = false;
         if (byte == sep and !in_bracket) return true;
     }
     return false;

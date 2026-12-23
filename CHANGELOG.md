@@ -32,6 +32,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A walk of a pattern whose base holds `.` or `..` (`./src/*.c`, `../lib/*.c`) returns its matches with `follow_symlinks` on, with `hidden` off and below an ignore stack that excludes dot files: neither name is an entry, so none is hidden, ignored or a cycle.
 - `escape` with extglobs on and escapes off leaves a `!` as it is, where it wrote `[!]`, the start of a negated bracket: the pattern matches exactly the text.
 - `ignore.Stack.addDirectory` adds nothing when one of the directory's files fails, neither the levels nor the skipped files of those read before it, so a `Checker` asked again after an error holds each level once.
+- Under `bracket_separator_literal`, and so in the editorconfig preset, an escaped `[` or `]` opens and closes no bracket for the basename rule: `\[draft/notes.md` holds a separator and is anchored.
 
 ## [0.4.4] - 2026-12-20
 

@@ -85,6 +85,10 @@ test "complete editorconfig decimal intervals do not expand" {
     try agrees("ab[e/]cd.i", "x/ab[e/]cd.i", o, true);
     try agrees("ab[e/]cd.i", "abecd.i", o, false);
     try agrees("ab[/c", "ab[/c", o, true);
+    // An escaped bracket is text, so the separator after it anchors.
+    try agrees("\\[draft/notes.md", "[draft/notes.md", o, true);
+    try agrees("\\[draft/notes.md", "docs/[draft/notes.md", o, false);
+    try agrees("[a\\]/b].c", "x/[a]/b].c", o, true);
     try agrees("{s1}", "{s1}", o, true);
     try agrees("{s1}", "s1", o, false);
     try agrees("{.f", "{.f", o, true);
