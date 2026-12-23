@@ -107,19 +107,23 @@ pub const Walk = struct {
         errdefer walk.deinit(io);
         if (!matcher.leads("")) return walk;
         const root = try dir.openDir(io, ".", .{ .iterate = true });
-        _ = try walk.push(io, root, 0);
+        _ = try walk.push(io, root, 0, false);
         // Open each base component separately, so no-follow also applies
         // to symlinks in the middle of the base.
         var components = std.mem.splitScalar(u8, matcher.base(), '/');
         while (components.next()) |component| {
             if (component.len == 0) continue;
-            if (!options.hidden and component[0] == '.') {
+            // `.` and `..` name a directory by where the walk stands, not
+            // an entry: neither is hidden or ignored, and neither is a link
+            // back to an ancestor.
+            const relative = std.mem.eql(u8, component, ".") or std.mem.eql(u8, component, "..");
+            if (!options.hidden and component[0] == '.' and !relative) {
                 walk.clear(io);
                 return walk;
             }
             if (walk.path.items.len > 0) try walk.path.append(gpa, '/');
             try walk.path.appendSlice(gpa, component);
-            if (options.ignore) |stack| if (stack.match(walk.path.items, .dir).excluded) {
+            if (options.ignore) |stack| if (!relative and stack.match(walk.path.items, .dir).excluded) {
                 walk.clear(io);
                 return walk;
             };
@@ -131,7 +135,7 @@ pub const Walk = struct {
                 },
                 else => return err,
             };
-            if (!try walk.push(io, child, walk.path.items.len)) {
+            if (!try walk.push(io, child, walk.path.items.len, !relative)) {
                 walk.clear(io);
                 return walk;
             }
@@ -204,15 +208,16 @@ pub const Walk = struct {
                     error.FileNotFound, error.NotDir, error.SymLinkLoop => if (matched) return entry else continue,
                     else => return err,
                 };
-                _ = try w.push(io, child, w.path.items.len);
+                _ = try w.push(io, child, w.path.items.len, true);
             }
             if (matched) return entry;
         }
         return null;
     }
 
-    /// Takes `dir`: a frame's from here, or closed.
-    fn push(w: *Walk, io: Io, dir: Io.Dir, prefix: usize) OpenError!bool {
+    /// Takes `dir`: a frame's from here, or closed. False when an `entry`,
+    /// which may be a link, led back to a directory the walk stands in.
+    fn push(w: *Walk, io: Io, dir: Io.Dir, prefix: usize, entry: bool) OpenError!bool {
         var held = false;
         errdefer if (!held) dir.close(io);
         var canonical: ?[]u8 = null;
@@ -220,7 +225,7 @@ pub const Walk = struct {
         if (w.options.follow_symlinks) {
             var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
             const len = try dir.realPath(io, &buffer);
-            for (w.frames.items) |ancestor| if (std.mem.eql(u8, ancestor.canonical.?, buffer[0..len])) {
+            if (entry) for (w.frames.items) |ancestor| if (std.mem.eql(u8, ancestor.canonical.?, buffer[0..len])) {
                 dir.close(io);
                 return false;
             };

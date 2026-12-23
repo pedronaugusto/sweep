@@ -2,6 +2,7 @@ const std = @import("std");
 const expect = @import("shakedown").expect;
 const sweep = @import("../glob.zig");
 const walking = @import("../walk.zig");
+const ignore = @import("../ignore.zig");
 const shakedown = @import("shakedown");
 const gpa = std.testing.allocator;
 
@@ -51,6 +52,42 @@ test "complete Walk finds a composed pattern's directory by its stored spelling"
         defer paths.deinit();
         try pathsEqual(&paths, &.{"cafe\u{301}/lib/a.c"});
     }
+}
+
+test "complete Walk takes `.` and `..` in a base for directories, not entries" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tree(io, tmp.dir);
+    const src = try tmp.dir.openDir(io, "src", .{});
+    defer src.close(io);
+    const Case = struct { dir: std.Io.Dir, text: []const u8, want: []const []const u8 };
+    for ([_]Case{
+        .{ .dir = tmp.dir, .text = "./src/*.c", .want = &.{ "./src/a.c", "./src/lib.c" } },
+        .{ .dir = tmp.dir, .text = "src/./*.c", .want = &.{ "src/./a.c", "src/./lib.c" } },
+        .{ .dir = src, .text = "../other/deep/*.c", .want = &.{"../other/deep/d.c"} },
+        .{ .dir = src, .text = "../src/lib/*.h", .want = &.{"../src/lib/b.h"} },
+    }) |case| {
+        var p: sweep.Pattern = try .compile(gpa, case.text, .{});
+        defer p.deinit();
+        var stack: ignore.Stack = .init(gpa, .{});
+        defer stack.deinit();
+        try stack.addText(".*\n", .{ .group = .file, .source = "info/exclude" });
+        for ([_]walking.Walk.Options{ .{}, .{ .follow_symlinks = true }, .{ .hidden = false }, .{ .ignore = &stack } }) |given| {
+            var options = given;
+            options.order = .lexical;
+            var paths = try walking.expand(gpa, io, case.dir, .{ .pattern = &p }, options);
+            defer paths.deinit();
+            errdefer std.debug.print("{s}\n", .{case.text});
+            try pathsEqual(&paths, case.want);
+        }
+    }
+    // An entry whose name starts with a dot stays hidden.
+    var hidden: sweep.Pattern = try .compile(gpa, "./src/.hidden/*.c", .{});
+    defer hidden.deinit();
+    var none = try walking.expand(gpa, io, tmp.dir, .{ .pattern = &hidden }, .{ .hidden = false });
+    defer none.deinit();
+    try pathsEqual(&none, &.{});
 }
 
 fn failedExpansion(gpa_: std.mem.Allocator, dir: std.Io.Dir, p: *const sweep.Pattern) !void {
