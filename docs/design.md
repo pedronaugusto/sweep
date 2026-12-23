@@ -61,7 +61,8 @@ because different users require different precedence rules.
 `Walk` borrows its root and matcher (including a dedicated Set cache), owns
 traversal buffers and directories, and accepts Io per call. A returned path is
 borrowed until the next call or teardown; `expand` returns owned paths instead.
-Walking uses the literal base and `leadsTo` for pruning, supports filesystem or
+Walking starts at the literal base of a pattern that neither folds case nor
+composes, whose base has one spelling, prunes with `leadsTo`, supports filesystem or
 lexical order, and checks resolved ancestor paths for directory-symlink cycles
 when following links. I/O failures propagate except explicitly skipped missing
 entries and link loops. With `Options.ignore` a walk reads each directory's

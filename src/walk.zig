@@ -36,9 +36,12 @@ pub const Matcher = union(enum) {
             .everything => '/',
         };
     }
+    /// The directories every match is below, spelled as the pattern spells
+    /// them: none where another spelling matches too, by case or by
+    /// composition (an ASCII name included: U+212A composes to `K`).
     fn base(m: Matcher) []const u8 {
         return switch (m) {
-            .pattern => |p| if (!p.reading.fold) p.base() else "",
+            .pattern => |p| if (p.reading.fold or p.reading.nfc) "" else p.base(),
             .set, .everything => "",
         };
     }
@@ -95,7 +98,8 @@ pub const Walk = struct {
         mark: ignore.Mark,
     };
 
-    /// Opens a walk, starting at a sensitive pattern's invariant base.
+    /// Opens a walk, starting at the base of a pattern that matches names
+    /// as spelled, and at `dir` for any other matcher.
     /// Only `/` path separators are valid for filesystem expansion.
     pub fn open(gpa: Allocator, io: Io, dir: Io.Dir, matcher: Matcher, options: Options) OpenError!Walk {
         if (matcher.separator() != '/') return error.InvalidSeparator;

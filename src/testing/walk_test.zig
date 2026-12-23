@@ -38,6 +38,21 @@ test "complete Walk expansion starts at base, prunes, and sorts globally" {
     try pathsEqual(&many, &.{ "other/deep/d.c", "src/lib/b.h" });
 }
 
+test "complete Walk finds a composed pattern's directory by its stored spelling" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "cafe\u{301}/lib");
+    try tmp.dir.writeFile(io, .{ .sub_path = "cafe\u{301}/lib/a.c", .data = "" });
+    for ([_][]const u8{ "caf\u{e9}/lib/*.c", "cafe\u{301}/lib/*.c" }) |text| {
+        var p: sweep.Pattern = try .compile(gpa, text, .{ .normalization = .nfc });
+        defer p.deinit();
+        var paths = try walking.expand(gpa, io, tmp.dir, .{ .pattern = &p }, .{});
+        defer paths.deinit();
+        try pathsEqual(&paths, &.{"cafe\u{301}/lib/a.c"});
+    }
+}
+
 fn failedExpansion(gpa_: std.mem.Allocator, dir: std.Io.Dir, p: *const sweep.Pattern) !void {
     var paths = try walking.expand(gpa_, std.testing.io, dir, .{ .pattern = p }, .{ .order = .lexical });
     defer paths.deinit();

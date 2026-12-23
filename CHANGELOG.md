@@ -28,6 +28,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - With `normalization = .nfc` and `case = .ascii_git` an escape keeps the case of its own letter alone: `\#README` matches `#readme`, and `a\B` matches nothing, as without `.nfc`.
 - Under `globstar_slash`, and so in the editorconfig preset, a `**/` that starts the pattern also matches zero directories: `**/a.c` and `/**/a.c` match `a.c`, as EditorConfig applies such a section to a file beside its own.
 - A compiled `Pattern` reads an `alternate_separator` as the separator with byte units too: `src/*.c` matches `src\main.c` and `*.c` does not match `dir\main.c`, as `match` and a `Set` answer. A pattern's leading separator (`root_slash`) and the one after a `**` (`globstar_slash`) count in either spelling.
+- A walk of a pattern with `normalization = .nfc` finds a leading directory stored in the other form and returns its path as the directory spells it: it starts at the walk's root rather than opening the pattern's own spelling.
 
 ## [0.4.4] - 2026-12-20
 
