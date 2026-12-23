@@ -43,6 +43,7 @@ fn buildSet(gpa: std.mem.Allocator) !void {
     for (patterns) |case| _ = try builder.add(case[0], .{ .options = case[1] });
     _ = try builder.add("node_modules", .{ .options = .{ .anywhere = true }, .dir_only = true });
     _ = try builder.add("a/b/c", .{});
+    _ = try builder.add("**/a/b", .{});
     var set = try builder.build();
     defer set.deinit();
     var cache: Set.Cache = try .init(gpa, &set, .{ .capacity = .fromRaw(1 << 16) });

@@ -215,7 +215,8 @@ pub const Strategies = struct {
             var j = i;
             while (j < suffix.items.len and suffix.items[j].components == suffix.items[i].components) : (j += 1)
                 try pairs.append(gpa, suffix.items[j].pair);
-            try groups.append(gpa, .{ .components = suffix.items[i].components, .table = try .build(gpa, reading, pairs.items) });
+            try groups.ensureUnusedCapacity(gpa, 1);
+            groups.appendAssumeCapacity(.{ .components = suffix.items[i].components, .table = try .build(gpa, reading, pairs.items) });
             i = j;
         }
         s.suffixes = try groups.toOwnedSlice(gpa);
