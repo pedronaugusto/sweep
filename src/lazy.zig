@@ -168,6 +168,9 @@ pub const Cache = struct {
     slots: []u32,
     /// The NFA's scratch, for building states and for the fallback.
     scratch: []u64,
+    /// Bumped each time the scratch is taken: an NFA on it from before has
+    /// lost its threads.
+    takings: u64 = 0,
     /// Kernels between steps.
     buf: []u32,
     start: ?u32 = null,
@@ -230,14 +233,20 @@ pub const Cache = struct {
         return if (c.automaton.units) |u| u.count() else 0;
     }
 
-    fn stepper(c: *Cache) dfa.Stepper {
+    /// The scratch, taken from whoever had it.
+    fn take(c: *Cache) nfa.Scratch {
+        c.takings += 1;
         const n = nfa.words(c.automaton.nodes.len);
         const w = c.scratch;
-        return .init(c.automaton.program(), c.automaton.live, .{
+        return .{
             .reach = .{ w[0..n], w[n .. 2 * n], w[2 * n .. 3 * n] },
             .kernel = w[3 * n .. 4 * n],
             .seen = .{ w[4 * n .. 5 * n], w[5 * n .. 6 * n], w[6 * n .. 7 * n] },
-        });
+        };
+    }
+
+    fn stepper(c: *Cache) dfa.Stepper {
+        return .init(c.automaton.program(), c.automaton.live, c.take());
     }
 
     fn clear(c: *Cache) void {
@@ -361,7 +370,8 @@ const Run = struct {
     automaton: *const Automaton,
     cache: *Cache,
     state: u32,
-    /// The query's NFA once it has given up on the cache.
+    /// The query's NFA once it has given up on the cache's states, on the
+    /// cache's scratch.
     sim: ?nfa.Sim = null,
     clears: u64,
     built: u64,
@@ -432,16 +442,10 @@ const Run = struct {
     fn fallBack(r: *Run) void {
         const c = r.cache;
         c.stats.fallbacks += 1;
-        const n = nfa.words(r.automaton.nodes.len);
-        const w = c.scratch;
-        var sim: nfa.Sim = .init(r.automaton.program(), .{
-            .reach = .{ w[0..n], w[n .. 2 * n], w[2 * n .. 3 * n] },
-            .kernel = w[3 * n .. 4 * n],
-            .seen = .{ w[4 * n .. 5 * n], w[5 * n .. 6 * n], w[6 * n .. 7 * n] },
-        });
+        var sim: nfa.Sim = .init(r.automaton.program(), c.take());
         for (sim.reach) |reach| @memset(reach, 0);
         @memset(sim.kernel, 0);
-        sim.low = n;
+        sim.low = sim.kernel.len;
         for (c.kernelOf(r.state)) |k| sim.kernel[k / 64] |= @as(u64, 1) << @as(u6, @truncate(k));
         sim.start = c.states[r.state].start;
         r.sim = sim;
@@ -484,24 +488,40 @@ const Run = struct {
 /// A cursor for `Set.ancestors`: a run kept between prefixes.
 pub const Cursor = struct {
     run: Run,
+    /// The cache's `generation` and `takings` when the run last stood on it.
     generation: u32,
+    takings: u64,
     /// Bytes of the subject consumed.
     at: usize = 0,
     done: bool = false,
 
     pub fn begin(a: *const Automaton, c: *Cache) Cursor {
-        if (a.isEmpty()) return .{ .run = undefined, .generation = 0, .done = true };
-        return .{ .run = .begin(a, c), .generation = c.generation };
+        if (a.isEmpty()) return .{ .run = undefined, .generation = 0, .takings = 0, .done = true };
+        const run: Run = .begin(a, c);
+        return .{ .run = run, .generation = c.generation, .takings = c.takings };
+    }
+
+    /// Whether the run still stands on the cache: its state's id, or its
+    /// NFA's threads in the scratch, is as the run left it.
+    fn holds(cur: *const Cursor) bool {
+        const c = cur.run.cache;
+        return if (cur.run.sim != null) c.takings == cur.takings else c.generation == cur.generation;
+    }
+
+    /// Notes that the run stands on the cache as it is now.
+    fn settle(cur: *Cursor) void {
+        cur.generation = cur.run.cache.generation;
+        cur.takings = cur.run.cache.takings;
     }
 
     /// Consumes `subject[at..to]`.
     pub fn advance(cur: *Cursor, subject: []const u8, to: usize) void {
         if (cur.done) return;
-        const c = cur.run.cache;
-        if (cur.run.sim == null and c.generation != cur.generation) {
-            // Something else cleared the cache: start over to here.
+        if (!cur.holds()) {
+            // Another query cleared the cache or took its scratch: start
+            // over to here.
             const at = cur.at;
-            cur.run = .begin(cur.run.automaton, c);
+            cur.run = .begin(cur.run.automaton, cur.run.cache);
             if (!cur.run.feed(subject, at)) {
                 cur.done = true;
                 return;
@@ -509,7 +529,7 @@ pub const Cursor = struct {
         }
         if (!cur.run.feed(subject[cur.at..], to - cur.at)) cur.done = true;
         cur.at = to;
-        cur.generation = c.generation;
+        cur.settle();
     }
 
     /// Offers the entries accepting the prefix consumed so far.
@@ -527,7 +547,7 @@ pub const Cursor = struct {
         if (cur.done) return false;
         if (!cur.run.consume(sep)) cur.done = true;
         cur.at += 1;
-        cur.generation = cur.run.cache.generation;
+        cur.settle();
         return !cur.done and cur.run.alive();
     }
 };

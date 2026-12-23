@@ -281,6 +281,38 @@ test "a set whose cache keeps clearing still answers within the bound" {
     try std.testing.expect(stats.fallbacks > 0);
 }
 
+test "a pass finishing on the NFA keeps its place through other queries on its cache" {
+    // The states remember a window of the first component, so a pass over a
+    // long one keeps clearing the cache and gives up on it.
+    var set = try setOf(&.{ "*a????????????/x", "*b????????????/x", "*a????????????/x/y", "*b????????????/x/y" }, .{ .syntax = .glob });
+    defer set.deinit();
+    var subject: [1024 + 4]u8 = undefined;
+    var prng: std.Random.DefaultPrng = .init(11);
+    for (subject[0..1024]) |*c| c.* = "ab"[prng.random().uintLessThan(usize, 2)];
+    @memcpy(subject[1024..], "/x/y");
+    var asked: Set.Cache = try .init(gpa, &set, .{ .capacity = .fromRaw(0) });
+    defer asked.deinit();
+    var quiet: Set.Cache = try .init(gpa, &set, .{ .capacity = .fromRaw(0) });
+    defer quiet.deinit();
+    var it = set.ancestors(&asked, &subject, .file);
+    var alone = set.ancestors(&quiet, &subject, .file);
+    var matched: usize = 0;
+    while (alone.next()) |want| {
+        const got = it.next().?;
+        try expect.equal(want.end, got.end);
+        try expect.equal(want.last, got.last);
+        try expect.equal(want.leads, got.leads);
+        if (want.last != null) matched += 1;
+        try std.testing.expect(asked.stats().fallbacks > 0);
+        const built = asked.stats().states;
+        try std.testing.expect(set.last(&asked, "bbbbbbbbbbbbbbbb/q", .file) == null);
+        try std.testing.expect(!set.leadsTo(&asked, "q"));
+        try std.testing.expect(asked.stats().states > built);
+    }
+    try expect.equal(@as(usize, 2), matched);
+    try std.testing.expect(it.next() == null);
+}
+
 test "eight threads share one set, each with its own cache" {
     var builder: Set.Builder = .init(gpa);
     defer builder.deinit();
