@@ -76,13 +76,13 @@ pub const Pattern = struct {
     /// Private: fixed-width suffix after a star, optionally at any depth.
     terminal: ?struct { first: usize, anywhere: bool } = null,
 
-    /// Compiles `pattern`, which is copied: nothing stays borrowed. Longer
-    /// than `max_units` units is `error.PatternTooLong`.
     /// How many of a part `match_mod.Storage` holds in place.
     fn capacity(comptime part: std.meta.FieldEnum(match_mod.Storage)) usize {
         return @typeInfo(@FieldType(match_mod.Storage, @tagName(part))).array.len;
     }
 
+    /// Compiles `pattern`, which is copied: nothing stays borrowed. Longer
+    /// than `max_units` units is `error.PatternTooLong`.
     pub fn compile(gpa: Allocator, pattern: []const u8, options: syntax.Options) CompileError!Pattern {
         if (pattern.len > max_units and unit.count(options.syntax.unit == .utf8 or options.case == .unicode or options.normalization == .nfc, pattern) > max_units) {
             if (options.diagnostics) |d| d.* = .{ .offset = 0, .reason = .too_long };

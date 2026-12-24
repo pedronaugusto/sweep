@@ -19,7 +19,8 @@ pub const PatternError = syntax.PatternError;
 
 /// Whether a pattern matches all of a subject, with no allocation.
 pub const match = match_mod.match;
-/// The longest pattern, in units, `match` always takes.
+/// The longest pattern, in units, `match` takes; one with many brackets,
+/// groups or numeric intervals can be too long for it sooner.
 pub const inline_units = match_mod.inline_units;
 
 /// A pattern compiled once and matched many times.
@@ -39,7 +40,7 @@ pub const gitignore = @import("gitignore.zig");
 pub const isSpecial = helpers.isSpecial;
 /// Length of a pattern's leading run with no special byte.
 pub const literalPrefix = helpers.literalPrefix;
-/// Writes a literal as a pattern that matches exactly it.
+/// Writes a literal as a pattern that matches exactly it, wherever the syntax can anchor one.
 pub const escape = helpers.escape;
 /// Errors from `escape`.
 pub const EscapeError = helpers.EscapeError;
@@ -52,7 +53,8 @@ pub const Composed = @import("normal.zig").Composed;
 /// This is the same mapping used by `Case.unicode`: no normalization,
 /// expansion or Turkic mappings. Codes outside Unicode stay unchanged,
 /// including a caller's distinct codes for ill-formed UTF-8 bytes.
-/// Sweep owns the mapping; filesystem identity policy remains the caller's.
+/// The mapping's data is xenoglyph's; filesystem identity policy remains the
+/// caller's.
 pub const foldCase = @import("unicode.zig").fold;
 
 test {

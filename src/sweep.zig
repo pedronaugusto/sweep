@@ -1,4 +1,5 @@
-//! Path globs and optional filesystem expansion.
+//! Path globs, optional filesystem expansion and ignore files stacked as git
+//! stacks them.
 pub const glob = @import("glob.zig");
 pub const walk = @import("walk.zig");
 pub const ignore = @import("ignore.zig");

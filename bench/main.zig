@@ -1,4 +1,4 @@
-//! sweep's own workloads, timed: `zig build bench [-- --smoke] [-- --json] [-- <workload>...]`.
+//! sweep's own workloads, timed: `bench [--smoke] [--json] [<workload>...]`.
 //!
 //! - single: realistic patterns over a synthetic tree, one-shot and compiled;
 //! - compile: per-pattern compile and set builds;
@@ -6,11 +6,15 @@
 //!   10,000 gitignore-shaped entries, with the lazy DFA's states and clears;
 //! - small: sets of 1 to 64 entries, the size of one ignore or attributes file,
 //!   loaded (build and cache) and queried warm;
-//! - adversarial: the shapes that make backtrackers exponential.
+//! - adversarial: the shapes that make backtrackers exponential;
+//! - long: sets of 9000-unit entries, past what a `Pattern` takes;
+//! - features: integer intervals, regular extglobs, Unicode folding, captures
+//!   and a pruned filesystem expansion;
 //! - stack: a generated tree walked with nested ignore files on `ignore.Stack`,
 //!   against the same walk with none.
 //!
-//! Timings are wall-clock on this machine; CI only compiles this file.
+//! Timings are wall-clock on this machine; `bay test` runs
+//! it once with `--smoke`, for its answers and not its times.
 const std = @import("std");
 const sweep = @import("sweep");
 const gen = @import("gen.zig");

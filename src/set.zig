@@ -34,9 +34,10 @@ pub const Entry = struct {
     dir_only: bool = false,
 };
 
-/// Why an entry cannot join a set.
+/// Why a set cannot be built from its entries.
 pub const BuildError = lazy.BuildError;
 
+/// Why an entry cannot join a set.
 pub const AddError = errors: {
     // A block, so a linter reading the declaration sees a type.
     break :errors Allocator.Error || syntax.PatternError || error{

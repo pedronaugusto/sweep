@@ -86,8 +86,9 @@ pub fn dev(b: *std.Build, tools: type) void {
     tests.root_module.addImport("testdata", b.createModule(.{ .root_source_file = p.path("testdata/root.zig") }));
     tools.preflight.addCi(b, p, .{
         .tests = test_step,
-        // The release tier fuzzes the properties and runs the suite under
-        // ThreadSanitizer, where eight threads share one set.
+        // The nightly tier fuzzes the properties and runs the suite under
+        // ThreadSanitizer, where eight threads share one set; the release tier
+        // runs the suite with safety on.
         .hardened = .{ .fuzz_step = "test", .tsan_step = "test" },
         .bench = .{
             .programs = &.{ .{ .name = "bench", .source = "bench/main.zig" }, .{ .name = "normalization", .source = "bench/normalization.zig" }, .{ .name = "adoption", .source = "bench/adoption.zig" } },

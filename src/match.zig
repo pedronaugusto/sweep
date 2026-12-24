@@ -8,7 +8,9 @@ const nfa = @import("nfa.zig");
 const strategy = @import("strategy.zig");
 const direct = @import("direct.zig");
 
-/// The longest pattern, in units, that `match` always takes.
+/// The longest pattern, in units, that `match` takes. A shorter one is still
+/// `error.PatternTooLong` where it needs more brackets, ranges or groups than
+/// one call holds.
 pub const inline_units = 1024;
 
 /// Brackets one `match` call holds; more is `error.PatternTooLong`.
@@ -45,7 +47,8 @@ pub const Storage = struct {
 /// pattern is read straight from its text, and any other is built on about
 /// 24 KiB of stack (`@sizeOf(Storage)`). Takes patterns up to
 /// `inline_units` units with up to `inline_classes` brackets, whichever
-/// reader would take them; longer is `error.PatternTooLong`, and a compiled
+/// reader would take them; longer, or one whose ranges, groups or numeric
+/// intervals fill that stack, is `error.PatternTooLong`, and a compiled
 /// `Pattern` takes it. Cost: O(len(pattern) + len(subject) × states).
 /// Inline, so that options known at compile time choose the reader at
 /// compile time.
