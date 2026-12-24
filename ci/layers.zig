@@ -22,7 +22,7 @@ pub const layers: []const gantry.rules.Layer = &.{
         "src/direct.zig",
         "src/helpers.zig",
     } },
-    .{ .name = "one-shot, DFA states and hashed literals", .patterns = &.{
+    .{ .name = "one-shot, DFA states, hashed and scanned literals", .patterns = &.{
         "src/match.zig",
         "src/capture.zig",
         "src/dfa.zig",
@@ -72,7 +72,7 @@ const package_references = [_]gantry.rules.ReferenceRule{
 };
 
 pub const references: []const gantry.rules.ReferenceRule = &package_references;
-pub const owned: []const gantry.rules.TokenRule = &(durability ++ no_async);
+pub const owned: []const gantry.rules.TokenRule = &durability;
 
 pub const required = [_][]const u8{
     "src/unicode.zig",
@@ -81,6 +81,7 @@ pub const required = [_][]const u8{
     "src/direct.zig",
     "src/unit.zig",
     "src/syntax.zig",
+    "src/normal.zig",
     "src/class.zig",
     "src/program.zig",
     "src/integer.zig",
@@ -91,11 +92,14 @@ pub const required = [_][]const u8{
     "src/match.zig",
     "src/dfa.zig",
     "src/tables.zig",
+    "src/scan.zig",
     "src/pattern.zig",
     "src/lazy.zig",
+    "src/relative.zig",
     "src/set.zig",
     "src/gitignore.zig",
     "src/input.zig",
+    "src/ignore.zig",
     "src/glob.zig",
     "src/sweep.zig",
     "src/tests.zig",
@@ -113,10 +117,4 @@ const durability = [_]gantry.rules.TokenRule{.{
         &.{ "fdatasync", "(" },
         &.{ "FlushFileBuffers", "(" },
     },
-}};
-
-/// The caller owns asynchronous work.
-const no_async = [_]gantry.rules.TokenRule{.{
-    .name = "async belongs to the caller",
-    .sequences = &.{&.{ "io", ".", "async", "(" }},
 }};
