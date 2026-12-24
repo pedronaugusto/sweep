@@ -48,9 +48,11 @@ pub const EscapeError = errors: {
 /// is no part of what it matches.
 ///
 /// What a syntax or an option adds to every pattern still holds: a
-/// case-folding `Case` matches the other case of each letter, and a text with
-/// no separator matches at any depth under `Options.anywhere`, or under
-/// `basename` without `root_slash`.
+/// case-folding `Case` matches the other case of each letter, `.nfc` the other
+/// spellings of a composed scalar and `alternate_separator` either separator,
+/// and a text with no separator matches at any depth under `basename` without
+/// `root_slash`, or under `Options.anywhere` unless a separator was written
+/// before it.
 pub fn escape(w: *std.Io.Writer, text: []const u8, sx: Syntax) EscapeError!void {
     if (!sx.escape and sx.brackets == .none) {
         for (text) |byte| if (isSpecial(byte, sx)) return error.Unrepresentable;
