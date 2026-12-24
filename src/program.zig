@@ -265,7 +265,8 @@ pub const Builder = struct {
     }
 };
 
-/// Upper bounds on what parsing `pattern` can need, for sizing a builder.
+/// Room for one program or several, for sizing a builder; `parse.bounds`
+/// says what a pattern needs.
 pub const Bounds = struct {
     pub const Nodes = aegis.units.Count(Node, usize);
     pub const Classes = aegis.units.Count(Class, usize);
@@ -277,26 +278,6 @@ pub const Bounds = struct {
     classes: Classes = .fromRaw(0),
     ranges: Ranges = .fromRaw(0),
     frames: Frames = .fromRaw(0),
-
-    pub fn of(pattern: []const u8, options: syntax.Options) Error!Bounds {
-        var brackets: usize = 0;
-        var braces: usize = 0;
-        for (pattern) |c| switch (c) {
-            '[' => brackets += 1,
-            '{', '(' => braces += 1,
-            else => {},
-        };
-        const numeric = if (options.syntax.numeric_ranges) braces else 0;
-        // Grammar expansion converts source bytes/groups to separate element domains.
-        const plain = Nodes.fromRaw(pattern.len).mul(2) catch return error.PatternTooLong;
-        const expanded = Nodes.fromRaw(numeric).mul(2048) catch return error.PatternTooLong;
-        const nodes = (plain.add(.fromRaw(4)) catch return error.PatternTooLong).add(expanded) catch return error.PatternTooLong;
-        const decimal = Classes.fromRaw(numeric).mul(45) catch return error.PatternTooLong;
-        const classes = Classes.fromRaw(brackets).add(decimal) catch return error.PatternTooLong;
-        const extra = Ranges.fromRaw(brackets).mul(if (options.case == .unicode) 1702 else 2) catch return error.PatternTooLong;
-        const ranges = Ranges.fromRaw(pattern.len).add(extra) catch return error.PatternTooLong;
-        return .{ .nodes = nodes, .classes = classes, .ranges = ranges, .frames = .fromRaw(braces) };
-    }
 
     /// Whether a program within these bounds fits the room `limit` gives.
     pub fn fits(b: Bounds, limit: Bounds) bool {

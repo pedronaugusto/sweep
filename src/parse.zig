@@ -11,6 +11,8 @@ const class_mod = @import("class.zig");
 const integer = @import("integer.zig");
 const unicode = @import("unicode.zig");
 
+const Allocator = std.mem.Allocator;
+const Bounds = program.Bounds;
 const Builder = program.Builder;
 const Code = unit.Code;
 
@@ -24,15 +26,76 @@ pub const Entry = struct {
     dir_only: bool = false,
 };
 
+/// Room for what parsing `pattern` emits, counted from what its text opens:
+/// a class for each bracket that can close, a group for each opener, nodes
+/// for each numeric interval by its width. An escaped opener opens nothing.
+/// Ranges are counted as written; under `Case.unicode` a range can bring in
+/// more, for which `parseGrowing` makes room.
+pub fn bounds(pattern: []const u8, options: syntax.Options) Bounds.Error!Bounds {
+    const sx = options.syntax;
+    var nodes = (Bounds.Nodes.fromRaw(pattern.len).mul(2) catch return error.PatternTooLong).add(.fromRaw(4)) catch return error.PatternTooLong;
+    var classes: Bounds.Classes = .fromRaw(0);
+    var brackets: usize = 0;
+    var groups: usize = 0;
+    // Brackets that close do not overlap, and each holds a `[`, a member
+    // and a `]`: taking the first of each in turn counts no fewer.
+    var opened: ?usize = null;
+    var at: usize = 0;
+    while (at < pattern.len) : (at += 1) switch (pattern[at]) {
+        '\\' => at += @intFromBool(sx.escape),
+        '[' => if (opened == null and sx.brackets != .none) {
+            opened = at;
+        },
+        ']' => if (opened) |start| if (at > start + 1) {
+            brackets += 1;
+            opened = null;
+        },
+        '(' => groups += 1,
+        '{' => {
+            groups += 1;
+            if (!sx.numeric_ranges) continue;
+            // One out of range is refused where the parser meets it.
+            const interval = (integer.read(pattern, at) catch null) orelse continue;
+            nodes = nodes.add(.fromRaw(interval.nodes())) catch return error.PatternTooLong;
+            classes = classes.add(.fromRaw(interval.classes())) catch return error.PatternTooLong;
+        },
+        else => {},
+    };
+    // A negated class can have one range more than its members, and one
+    // split around the separator another.
+    const extra = Bounds.Ranges.fromRaw(brackets).mul(2) catch return error.PatternTooLong;
+    return .{
+        .nodes = nodes,
+        .classes = classes.add(.fromRaw(brackets)) catch return error.PatternTooLong,
+        .ranges = Bounds.Ranges.fromRaw(pattern.len).add(extra) catch return error.PatternTooLong,
+        .frames = .fromRaw(groups),
+    };
+}
+
 /// Parses `pattern` and appends its automaton to `b`, ending in an accept
 /// for `entry`. On error the builder may hold a partial program; the
 /// caller restores its lengths.
 pub fn parse(b: *Builder, pattern: []const u8, options: syntax.Options, entry: Entry) Error!void {
-    var p: Parser = .{ .b = b, .pattern = pattern, .options = options, .reading = .of(options) };
+    parseWith(null, b, pattern, options, entry) catch |err| switch (err) {
+        error.OutOfMemory => aegis.assert.never("a builder of fixed room allocates nothing"),
+        else => |e| return e,
+    };
+}
+
+/// `parse` into a builder sized by `bounds` whose `ranges` came from `gpa`
+/// and grow where folding brings in more: the caller frees `b.ranges` as it
+/// stands afterwards, on an error too.
+pub fn parseGrowing(gpa: Allocator, b: *Builder, pattern: []const u8, options: syntax.Options, entry: Entry) (Allocator.Error || Error)!void {
+    return parseWith(gpa, b, pattern, options, entry);
+}
+
+fn parseWith(gpa: ?Allocator, b: *Builder, pattern: []const u8, options: syntax.Options, entry: Entry) (Allocator.Error || Error)!void {
+    var p: Parser = .{ .b = b, .gpa = gpa, .pattern = pattern, .options = options, .reading = .of(options) };
     if (options.syntax.single_brace_literal and !pairedBraces(pattern, options.syntax)) p.options.syntax.braces = false;
     p.run(entry) catch |err| switch (err) {
         error.Full => return p.tooLong(),
         error.InvalidPattern => return error.InvalidPattern,
+        error.OutOfMemory => return error.OutOfMemory,
     };
 }
 
@@ -105,8 +168,14 @@ const Member = struct {
     several: ?usize = null,
 };
 
+/// Where a bracket closes, and the first member in it that stays several
+/// scalars composed.
+const Closed = struct { at: usize, several: ?usize };
+
 const Parser = struct {
     b: *Builder,
+    /// Where the builder's ranges came from, if they may grow.
+    gpa: ?Allocator = null,
     pattern: []const u8,
     options: syntax.Options,
     reading: program.Reading,
@@ -130,7 +199,7 @@ const Parser = struct {
     /// Members read and bytes looked over for a bracket's end.
     reads: u64 = 0,
 
-    const RunError = error{ Full, InvalidPattern };
+    const RunError = Allocator.Error || error{ Full, InvalidPattern };
 
     fn run(p: *Parser, entry: Entry) RunError!void {
         const sx = p.options.syntax;
@@ -429,16 +498,44 @@ const Parser = struct {
     fn bracket(p: *Parser, comptime normalized: bool, i: usize) RunError!usize {
         const pattern = p.pattern;
         const b = p.b;
-        if (b.class_len >= b.classes.len) return error.Full;
-        var filler: class_mod.Filler = .init(b.ranges, aegis.int.cast(u32, b.range_len) catch return error.Full, p.options.case);
+        const first = aegis.int.cast(u32, b.range_len) catch return error.Full;
         const negated = i + 1 < pattern.len and (pattern[i + 1] == '!' or pattern[i + 1] == '^');
         const start: Place = .{ .at = i + 1 + @as(usize, @intFromBool(negated)) };
         if (try p.isLost(normalized, p.lost[0..p.lost_len], start)) return p.unclosed(i);
+        // Folding letter separators still permits their other case. The
+        // consuming predicate excludes the raw separator independently.
+        const separator = if (p.options.case == .unicode and p.reading.separator != null and (unit.isUpper(p.reading.separator.?) or unit.isLower(p.reading.separator.?))) null else p.reading.separator;
+        var class: class_mod.Class = undefined;
+        const end = while (true) {
+            var filler: class_mod.Filler = .init(b.ranges, first, p.options.case);
+            const closed = try p.fill(normalized, &filler, start) orelse {
+                p.lose(start);
+                return p.unclosed(i);
+            };
+            if (closed.several) |at| return p.fail(.multi_scalar_member, at);
+            class = filler.finish(negated, separator);
+            if (!filler.overflow) break closed.at;
+            // Read again with more room.
+            try p.moreRanges();
+        };
+        if (b.class_len >= b.classes.len) return error.Full;
+        b.classes[b.class_len] = class;
+        b.range_len = class.first + class.count;
+        _ = try b.emit(.class, @intCast(b.class_len));
+        b.class_len += 1;
+        p.last = .other;
+        return end + 1;
+    }
+
+    /// Reads the members from `start` into `filler`, up to the `]` that
+    /// closes them. Null when none does.
+    fn fill(p: *Parser, comptime normalized: bool, filler: *class_mod.Filler, start: Place) RunError!?Closed {
+        const pattern = p.pattern;
         var lost = p.lost;
         var from = start;
         var several: ?usize = null;
-        const closed = while (true) {
-            const read = try p.readMember(normalized, from) orelse break false;
+        while (true) {
+            const read = try p.readMember(normalized, from) orelse return null;
             switch (read.is) {
                 .single => |code| filler.single(code),
                 .range => |high| filler.range(from.prev, high),
@@ -446,25 +543,16 @@ const Parser = struct {
             }
             if (several == null) several = read.several;
             from = read.next;
-            if (from.at < pattern.len and pattern[from.at] == ']') break true;
-            if (try p.isLost(normalized, lost[0..p.lost_len], from)) break false;
-        };
-        if (!closed) {
-            p.lose(start);
-            return p.unclosed(i);
+            if (from.at < pattern.len and pattern[from.at] == ']') return .{ .at = from.at, .several = several };
+            if (try p.isLost(normalized, lost[0..p.lost_len], from)) return null;
         }
-        if (several) |at| return p.fail(.multi_scalar_member, at);
-        // Folding letter separators still permits their other case. The
-        // consuming predicate excludes the raw separator independently.
-        const separator = if (p.options.case == .unicode and p.reading.separator != null and (unit.isUpper(p.reading.separator.?) or unit.isLower(p.reading.separator.?))) null else p.reading.separator;
-        const class = filler.finish(negated, separator);
-        if (filler.overflow) return error.Full;
-        b.classes[b.class_len] = class;
-        b.range_len = class.first + class.count;
-        _ = try b.emit(.class, @intCast(b.class_len));
-        b.class_len += 1;
-        p.last = .other;
-        return from.at + 1;
+    }
+
+    /// Twice the room for ranges, where the builder's may grow.
+    fn moreRanges(p: *Parser) RunError!void {
+        const gpa = p.gpa orelse return error.Full;
+        const twice = aegis.int.Checked(usize).init(p.b.ranges.len).mul(2) catch return error.OutOfMemory;
+        p.b.ranges = try gpa.realloc(p.b.ranges, @max(twice.raw(), 64));
     }
 
     /// The bracket member at `from`, or null when the pattern ends first.

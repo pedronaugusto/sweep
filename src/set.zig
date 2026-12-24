@@ -99,7 +99,7 @@ pub const Builder = struct {
         }
         if (b.entries.items.len >= max_entries) return error.PatternTooLong;
         const gpa = b.gpa;
-        const bounds: program_mod.Bounds = try program_mod.Bounds.of(pattern, entry.options);
+        const bounds: program_mod.Bounds = try parse.bounds(pattern, entry.options);
         var builder: program_mod.Builder = .{
             .nodes = try gpa.alloc(program_mod.Node, bounds.nodes.raw()),
             .classes = &.{},
@@ -113,7 +113,7 @@ pub const Builder = struct {
         defer gpa.free(builder.ranges);
         builder.frames = try gpa.alloc(program_mod.Frame, bounds.frames.raw());
         defer gpa.free(builder.frames);
-        try parse.parse(&builder, pattern, entry.options, .{});
+        try parse.parseGrowing(gpa, &builder, pattern, entry.options, .{});
         const reading: program_mod.Reading = .of(entry.options);
         const program = builder.program(reading);
         var stored: Stored = .{ .pattern = try gpa.dupe(u8, pattern), .entry = entry, .reading = reading, .strategy = null };

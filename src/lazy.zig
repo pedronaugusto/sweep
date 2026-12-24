@@ -53,7 +53,7 @@ pub const Automaton = struct {
         var count: usize = 0;
         for (entries) |e| {
             if (!holds.takes(e, reading)) continue;
-            const bounds: program_mod.Bounds = try program_mod.Bounds.of(e.pattern, e.entry.options);
+            const bounds: program_mod.Bounds = try parse.bounds(e.pattern, e.entry.options);
             try total.append(bounds);
             count += 1;
         }
@@ -81,7 +81,8 @@ pub const Automaton = struct {
             const fork = if (seen < count) b.emit(.split, 0) catch aegis.assert.never("the program was sized above for every fork") else null;
             // safe: the insertion count is below max_entries and fits the accept index.
             const entry_index = parse.AcceptIndex.init(@intCast(index)) catch aegis.assert.never("max_entries is within AcceptIndex's bound");
-            parse.parse(&b, e.pattern, e.entry.options, .{ .index = entry_index, .dir_only = e.entry.dir_only }) catch |err| switch (err) {
+            parse.parseGrowing(gpa, &b, e.pattern, e.entry.options, .{ .index = entry_index, .dir_only = e.entry.dir_only }) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
                 error.PatternTooLong => return error.PatternTooLong,
                 error.InvalidPattern => unreachable, // unreachable: immutable source parsed successfully when added
             };

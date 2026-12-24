@@ -91,9 +91,11 @@ pub const Pattern = struct {
         const sx = options.syntax;
         if (sx.alternate_separator == null and options.normalization == .exact and options.case == .sensitive and sx.unit == .byte and sx.leading_dot == .ordinary and !options.anywhere and !sx.basename and !sx.root_slash and helpers.literalPrefix(pattern, sx) == pattern.len)
             return compileLiteral(gpa, pattern, options);
-        const bounds: program_mod.Bounds = try program_mod.Bounds.of(pattern, options);
+        const bounds: program_mod.Bounds = try parse.bounds(pattern, options);
         var storage: match_mod.Storage = undefined;
-        const small = bounds.fits(.{ .nodes = .fromRaw(capacity(.nodes)), .classes = .fromRaw(capacity(.classes)), .ranges = .fromRaw(capacity(.ranges)), .frames = .fromRaw(capacity(.frames)) });
+        // A folded class may need more ranges than are held in place.
+        const grows = options.case == .unicode and bounds.classes.raw() > 0;
+        const small = !grows and bounds.fits(.{ .nodes = .fromRaw(capacity(.nodes)), .classes = .fromRaw(capacity(.classes)), .ranges = .fromRaw(capacity(.ranges)), .frames = .fromRaw(capacity(.frames)) });
         var b: program_mod.Builder = .{
             .nodes = if (small) &storage.nodes else try gpa.alloc(program_mod.Node, bounds.nodes.raw()),
             .classes = &.{},
@@ -107,7 +109,7 @@ pub const Pattern = struct {
         defer if (!small) gpa.free(b.ranges);
         b.frames = if (small) &storage.frames else try gpa.alloc(program_mod.Frame, bounds.frames.raw());
         defer if (!small) gpa.free(b.frames);
-        try parse.parse(&b, pattern, options, .{});
+        if (grows) try parse.parseGrowing(gpa, &b, pattern, options, .{}) else try parse.parse(&b, pattern, options, .{});
 
         var p: Pattern = .{
             .gpa = gpa,

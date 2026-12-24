@@ -83,6 +83,40 @@ test "a folded bracket range matches what folds as a member does, and nothing el
     try std.testing.expect(!try sweep.match("[Α-Ρ]", "σ", o));
 }
 
+test "a folded bracket holds what its ranges bring in, however many" {
+    const gpa = std.testing.allocator;
+    const o: sweep.Options = .{ .syntax = .glob, .case = .unicode };
+    // Each range of Georgian capitals brings its 38 small letters in.
+    const many = shake.corpus.repeat("\u{10a0}-\u{10c5}", 240);
+    const pattern = "[\u{3a3}][" ++ many ++ "][!" ++ many ++ "]";
+    var p: sweep.Pattern = try .compile(gpa, pattern, o);
+    defer p.deinit();
+    var b: sweep.Set.Builder = .init(gpa);
+    defer b.deinit();
+    _ = try b.add(pattern, .{ .options = o });
+    _ = try b.add("[\u{3a3}]", .{ .options = o });
+    var set = try b.build();
+    defer set.deinit();
+    var cache: sweep.Set.Cache = try .init(gpa, &set, .{});
+    defer cache.deinit();
+    var captures = try p.captureCache(gpa);
+    defer captures.deinit();
+    for ([_]struct { []const u8, bool }{
+        .{ "\u{3c3}\u{2d00}x", true },
+        .{ "\u{3a3}\u{10c5}\u{2d26}", true },
+        .{ "\u{3c3}\u{2d26}x", false },
+        .{ "\u{3c3}\u{2d00}\u{2d25}", false },
+        .{ "a\u{2d00}x", false },
+    }) |row| {
+        errdefer std.debug.print("{s}\n", .{row[0]});
+        try expect.equal(row[1], p.matches(row[0]));
+        try expect.equal(row[1], set.any(&cache, row[0], .file));
+        var out: [3]?sweep.Pattern.Capture = undefined;
+        try expect.equal(row[1], try p.captures(&captures, row[0], &out));
+    }
+    try std.testing.expect(set.any(&cache, "\u{3c2}", .file));
+}
+
 fn stable(_: void, c: *shake.Case) !void {
     const code = shake.gen.intRange(c.source, u21, 0, 0x1fffff);
     const folded = sweep.foldCase(code);

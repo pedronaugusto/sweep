@@ -20,7 +20,7 @@ const Owned = struct {
     options: sweep.Options,
 
     fn init(pattern: []const u8, options: sweep.Options) !Owned {
-        const bounds: program.Bounds = try program.Bounds.of(pattern, options);
+        const bounds: program.Bounds = try parse.bounds(pattern, options);
         var b: program.Builder = .{
             .nodes = try gpa.alloc(program.Node, bounds.nodes.raw()),
             .classes = try gpa.alloc(program.Class, bounds.classes.raw()),

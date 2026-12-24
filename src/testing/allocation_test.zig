@@ -17,6 +17,8 @@ const patterns = [_]struct { []const u8, sweep.Options }{
     .{ "[[:alpha:]é-ü]*", .{ .syntax = .posix } },
     .{ "a{b,{c,d}*}e", .{ .syntax = .glob, .case = .ascii } },
     .{ "*/../lib/./*.h", .{} },
+    // Its ranges fold to more than the pattern's text says.
+    .{ "[\u{10a0}-\u{10c5}\u{10a0}-\u{10c5}]*", .{ .syntax = .glob, .case = .unicode } },
 };
 
 fn compileAll(gpa: std.mem.Allocator) !void {

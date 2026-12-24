@@ -47,18 +47,17 @@ pub const Cache = struct {
 
     /// Used by Pattern.captureCache after the source has been validated.
     pub fn init(gpa: Allocator, source: []const u8, options: syntax.Options) InitError!Cache {
-        var bounds: program_mod.Bounds = try program_mod.Bounds.of(source, options);
+        var bounds: program_mod.Bounds = try parse.bounds(source, options);
         try bounds.capture(source);
         const nodes = try gpa.alloc(program_mod.Node, bounds.nodes.raw());
         errdefer gpa.free(nodes);
         const classes = try gpa.alloc(program_mod.Class, bounds.classes.raw());
         errdefer gpa.free(classes);
-        const ranges = try gpa.alloc(program_mod.Range, bounds.ranges.raw());
-        errdefer gpa.free(ranges);
         const frames = try gpa.alloc(program_mod.Frame, bounds.frames.raw());
         defer gpa.free(frames);
-        var b: program_mod.Builder = .{ .nodes = nodes, .classes = classes, .ranges = ranges, .frames = frames, .capture = true };
-        try parse.parse(&b, source, options, .{});
+        var b: program_mod.Builder = .{ .nodes = nodes, .classes = classes, .ranges = try gpa.alloc(program_mod.Range, bounds.ranges.raw()), .frames = frames, .capture = true };
+        errdefer gpa.free(b.ranges);
+        try parse.parseGrowing(gpa, &b, source, options, .{});
         const states = b.node_len * 3;
         const slots = 2 * @as(usize, b.capture_count);
         const cur = try gpa.alloc(u32, states);
@@ -79,7 +78,7 @@ pub const Cache = struct {
         const temporary = try gpa.alloc(usize, slots);
         errdefer gpa.free(temporary);
         const seen = try gpa.alloc(bool, states);
-        return .{ .gpa = gpa, .source = source, .nodes = nodes, .classes = classes, .ranges = ranges, .reading = .of(options), .uses_start = b.uses_start, .cyclic = b.cyclic, .capture_count = b.capture_count, .node_count = b.node_len, .class_count = b.class_len, .range_count = b.range_len, .current = .{ .ids = cur, .histories = history }, .next = .{ .ids = next, .histories = other }, .frames = stack, .pending = pending, .temporary = temporary, .seen = seen };
+        return .{ .gpa = gpa, .source = source, .nodes = nodes, .classes = classes, .ranges = b.ranges, .reading = .of(options), .uses_start = b.uses_start, .cyclic = b.cyclic, .capture_count = b.capture_count, .node_count = b.node_len, .class_count = b.class_len, .range_count = b.range_len, .current = .{ .ids = cur, .histories = history }, .next = .{ .ids = next, .histories = other }, .frames = stack, .pending = pending, .temporary = temporary, .seen = seen };
     }
 
     /// Frees the tagged program and scratch.

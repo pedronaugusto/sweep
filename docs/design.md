@@ -305,10 +305,13 @@ public boundary, while validated dense indices stay raw inside query kernels.
 An index belongs to its Set: the tag distinguishes domains, not Set instances
 or lifetimes. Caches still borrow their Set and require caller synchronization.
 
-Construction bounds count Nodes, Classes, Ranges and Frames separately.
-Arithmetic is checked in all build modes before allocation; source-byte and
-group counts convert explicitly into grammar expansion bounds. Conservative
-estimates may exceed the packed instruction address space;
+Construction bounds (`parse.bounds`) count Nodes, Classes, Ranges and Frames
+separately, from what a pattern's text opens: brackets that can close, groups,
+and numeric intervals by their decimal width, an escaped opener opening nothing.
+Arithmetic is checked in all build modes before allocation. What the ranges of a
+folded class bring in cannot be told from the text, so their list alone grows
+(`parse.parseGrowing`), and the bracket that ran out is read again; one-shot
+scratch stays fixed. Estimates may exceed the packed instruction address space;
 accepted patterns retain their meaning. Emission enforces the actual node
 limit, and `PatternTooLong` rejects an exhausted combined program.
 Combined-bound failure leaves the

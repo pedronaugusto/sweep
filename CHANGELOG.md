@@ -6,8 +6,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- `Set.Builder.add`, `Set.Builder.build`, `Pattern.compile` and `Pattern.captureCache` ask for the memory a pattern needs: under `Case.unicode` each `[` took 13.6 KB, escaped or inside a bracket too, so a megabyte of them asked for 14 GB, and under `numeric_ranges` each `{` and `(` took 8 KB of nodes whether or not it opened an interval.
+
 ### Fixed
 
+- A bracket under `Case.unicode` compiles however many letters its ranges fold to, where a few dozen ranges over capitals whose small letters stand elsewhere were `error.PatternTooLong`.
 - A `Set` tells apart any number of distinct scalars: its unit classes are counted in 32 bits, where a reading with more than 65,535 of them could not be built. The literals divide the scalars in one pass, so building a UTF-8 set no longer takes time proportional to the square of its non-ASCII literals.
 - A `Set.ancestors` pass that finishes on the NFA answers alike whatever else is asked of its cache between two steps: such a query makes the next step read the subject from its start again, as it does for a pass on the cache's states.
 - With `normalization = .nfc` an escaped backslash in a bracket is a member of it, alone or as a range's end (`[\\]`, `[+-\\]`), as it is without.

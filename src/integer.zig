@@ -3,7 +3,34 @@
 const std = @import("std");
 const program = @import("program.zig");
 
-pub const Interval = struct { lo: i64, hi: i64, end: usize };
+pub const Interval = struct {
+    lo: i64,
+    hi: i64,
+    end: usize,
+
+    /// The most nodes `compile` emits. A side and a sign take at most two
+    /// blocks for each decimal place, one while the blocks widen and one
+    /// while they narrow, and a block a split, a jump, a sign and a digit a
+    /// place; `-0` takes four more.
+    pub fn nodes(i: Interval) usize {
+        const places = i.width();
+        return @min(2048, 6 * places * (places + 3) + 4);
+    }
+
+    /// The most classes `compile` makes: one a block and `[0-9]`, and never
+    /// more than there are ranges of two digits or more.
+    pub fn classes(i: Interval) usize {
+        return @min(45, 6 * i.width() + 1);
+    }
+
+    /// Decimal places of the endpoint with most.
+    fn width(i: Interval) usize {
+        var places: usize = 1;
+        var rest = @max(@abs(i.lo), @abs(i.hi)) / 10;
+        while (rest > 0) : (rest /= 10) places += 1;
+        return places;
+    }
+};
 pub const ReadError = error{InvalidRange};
 
 /// An integer interval at `open`, or null for an ordinary brace group.
