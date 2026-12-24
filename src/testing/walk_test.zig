@@ -366,7 +366,7 @@ test "complete Walk in lexical order keeps the matches read before an error" {
     try expect.equal(@as(usize, 2), count);
 }
 
-test "complete Walk skips reported link loops and propagates unexpected Io errors" {
+test "complete Walk skips links reported to lead nowhere and propagates unexpected Io errors" {
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -380,17 +380,18 @@ test "complete Walk skips reported link loops and propagates unexpected Io error
     };
     var p = try sweep.Pattern.compile(gpa, "**/*.c", .{});
     defer p.deinit();
-    // A backend can report an unresolved link as either a loop or an
-    // unexpected OS status. Test the Io boundary without assuming its mapping.
-    for ([_]anyerror{ error.SymLinkLoop, error.Unexpected }) |failure| {
+    // Systems report an unresolved link differently: a loop, a target through
+    // a file as absent or as no directory, or an unexpected OS status. Test
+    // the Io boundary without assuming its mapping.
+    for ([_]anyerror{ error.SymLinkLoop, error.FileNotFound, error.NotDir, error.Unexpected }) |failure| {
         const fault = try shakedown.FaultIo.init(gpa, io, .{ .plan = &.{.{ .at = .{ .nth = .{ .call = .dirStatFile, .n = 1 } }, .fault = .{ .fail = failure } }} });
         defer fault.deinit();
         {
             var walk = try walking.Walk.open(gpa, fault.io(), root, .{ .pattern = &p }, .{ .follow_symlinks = true });
             defer walk.deinit(fault.io());
-            if (failure == error.SymLinkLoop) {
-                try expect.equal(@as(?walking.Walk.Entry, null), try walk.next(fault.io()));
-            } else try expect.failure(error.Unexpected, walk.next(fault.io()));
+            if (failure == error.Unexpected) {
+                try expect.failure(error.Unexpected, walk.next(fault.io()));
+            } else try expect.equal(@as(?walking.Walk.Entry, null), try walk.next(fault.io()));
         }
         try expect.equal(@as(u64, 1), fault.count(.dirStatFile));
         try expect.equal(fault.count(.dirOpenDir), fault.count(.dirClose));

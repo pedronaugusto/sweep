@@ -287,7 +287,9 @@ pub const Walk = struct {
             var kind = item.kind;
             if (kind == .unknown or (kind == .sym_link and w.options.follow_symlinks)) {
                 const stat = frame.dir.borrow().statFile(io, item.name, .{ .follow_symlinks = w.options.follow_symlinks }) catch |err| switch (err) {
-                    error.FileNotFound, error.SymLinkLoop => continue,
+                    // A link that leads nowhere: to no name, through a
+                    // name that is a file, or to itself.
+                    error.FileNotFound, error.NotDir, error.SymLinkLoop => continue,
                     else => return err,
                 };
                 kind = stat.kind;

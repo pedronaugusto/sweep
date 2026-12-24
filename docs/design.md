@@ -65,7 +65,7 @@ Walking starts at a pattern's literal base, or at the `.` and `..` it starts wit
 where the pattern folds case or composes and so matches other spellings of the
 rest. It prunes with `leadsTo`, supports filesystem or lexical order, and checks
 resolved ancestor paths for directory-symlink cycles when following links. I/O failures propagate except explicitly skipped missing
-entries and link loops. With `Options.ignore` a walk reads each directory's
+entries and links that lead nowhere. With `Options.ignore` a walk reads each directory's
 ignore files through the handle it holds, pushes them as it enters and pops them
 as it leaves, and neither returns nor enters an excluded entry; a pattern's
 invariant base still has its ancestors' files read, and an excluded base yields
