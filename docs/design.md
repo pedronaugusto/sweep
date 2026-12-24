@@ -85,7 +85,8 @@ among the directories entered since the last one. The ignore stack is asked
 about the path with `.` and `..` resolved: a directory's file decides for what
 is below it and for nothing reached through its `..`. A `..` that leaves the
 walk's root, or a directory that was reached by a link, stays in that path,
-since its name is not known.
+since its name is not known; a level of group `directory` is asked about no
+path that starts with a `..` below its base.
 
 ## Ignore stacks
 
@@ -118,7 +119,9 @@ or found absent, so a failed question asks again.
 - Each level owns its cache, and one thread asks a stack at a time; another
   thread builds its own. A shared, locked stack would serialize every question.
 - Paths are `/`-separated and relative to the stack's root; a level's patterns
-  are relative to its `base`. Nothing resolves `..`.
+  are relative to its `base`. Nothing resolves `..`: a directory's level says
+  nothing about a path that leaves its base by one, and the other groups' lines
+  hold wherever a path leads.
 - The stack reads its files through the caller's `Io`, at most
   `Options.max_file` (git's 100 MiB). A directory's files are opened without
   following a link (`Links.refuse`), as git refuses an in-tree link; the global

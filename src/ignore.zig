@@ -165,6 +165,14 @@ pub const Stack = struct {
             level.* = undefined;
         }
 
+        /// Whether the level's lines decide about `rest`, a path as its
+        /// base spells it. A directory's file decides for what is below the
+        /// directory, so for no path that leaves it by a `..`; the other
+        /// groups' lines hold wherever the path leads.
+        fn decides(level: *const Level, rest: []const u8) bool {
+            return level.group != .directory or !leaves(rest);
+        }
+
         /// The last line that matches `path`, the next directory of a
         /// `matchPath` pass or its whole path.
         fn step(level: *Level, path: []const u8, kind: Kind) ?Set.Index {
@@ -401,6 +409,7 @@ pub const Stack = struct {
         var best: ?Found = null;
         for (s.levels.items, 0..) |*level, i| {
             const relative = below(level.base, path) orelse continue;
+            if (!level.decides(relative)) continue;
             const hit = level.set.last(&level.cache, relative, kind) orelse continue;
             best = Found.better(best, .{ .level = i, .group = level.group, .entry = hit.raw() });
         }
@@ -432,17 +441,19 @@ pub const Stack = struct {
         }
     }
 
-    /// Starts a pass over `relative` on the levels of one base, `last` the
-    /// last of them, and returns them linked ahead of those already `asked`.
+    /// Starts a pass over `relative` on the levels of one base that decide
+    /// about it, `last` the last of them, and returns them linked ahead of
+    /// those already `asked`.
     fn begin(s: *Stack, asked: ?usize, last: ?usize, relative: []const u8, kind: Kind) ?usize {
         var head = asked;
         var added = last;
         while (added) |i| {
             const level = &s.levels.items[i];
+            added = level.before;
+            if (!level.decides(relative)) continue;
             level.walking = if (level.walked) null else level.set.ancestors(&level.cache, relative, kind);
             level.next = head;
             head = i;
-            added = level.before;
         }
         return head;
     }
@@ -473,6 +484,11 @@ fn below(base: []const u8, path: []const u8) ?[]const u8 {
     if (base.len == 0) return path;
     if (path.len <= base.len or path[base.len] != '/' or !std.mem.startsWith(u8, path, base)) return null;
     return path[base.len + 1 ..];
+}
+
+/// Whether `path` starts by leaving the directory it is relative to.
+fn leaves(path: []const u8) bool {
+    return std.mem.startsWith(u8, path, "..") and (path.len == 2 or path[2] == '/');
 }
 
 fn joined(gpa: Allocator, base: []const u8, name: []const u8) Allocator.Error![]u8 {

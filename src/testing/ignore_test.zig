@@ -342,6 +342,32 @@ test "command-line patterns outrank every directory's, whenever they were added"
     try checkIgnored(&s, &.{ .{ "a.6", .file, true }, .{ "one/a.6", .file, true } });
 }
 
+test "a directory's file decides about no path that leaves the directory by a `..`" {
+    var s: ignore.Stack = .init(gpa, .{});
+    defer s.deinit();
+    try s.addText("*.c\n", .{ .group = .directory, .source = ".gitignore" });
+    try s.addText("*.h\n", .{ .group = .directory, .base = "link", .source = "link/.gitignore" });
+    try s.addText("*.o\n", .{ .group = .directory, .base = "..", .source = "../.gitignore" });
+    try s.addText("*.log\n", .{ .group = .file, .source = "info/exclude" });
+    for ([_]struct { []const u8, bool }{
+        .{ "a.c", true },
+        .{ "..a/x.c", true },
+        .{ "../x.c", false },
+        .{ "../../x.c", false },
+        .{ "link/x.h", true },
+        .{ "link/../x.h", false },
+        .{ "../x.o", true },
+        .{ "../../x.o", false },
+        // The other groups' lines hold wherever the path leads.
+        .{ "../x.log", true },
+        .{ "link/../x.log", true },
+    }) |case| {
+        errdefer std.debug.print("{s}\n", .{case[0]});
+        try expect.equal(case[1], s.match(case[0], .file).excluded);
+        try expect.equal(case[1], s.matchPath(case[0], .file).excluded);
+    }
+}
+
 test "a walk drops a directory's levels as it leaves it" {
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});

@@ -206,6 +206,46 @@ test "complete Walk asks an ignore stack about the path `.` and `..` lead to" {
     };
 }
 
+test "complete Walk asks a directory's ignore file about nothing reached through its `..`" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tree(io, tmp.dir);
+    try tmp.dir.writeFile(io, .{ .sub_path = "src/.gitignore", .data = "*.c\n*.h\n*.txt\n" });
+    const src = try tmp.dir.openDir(io, "src", .{});
+    defer src.close(io);
+    // `src` is the walk's root, whose name the walk does not know.
+    for ([_]struct { []const u8, []const []const u8 }{
+        .{ "../other/deep/*.c", &.{"../other/deep/d.c"} },
+        .{ "l*/../../other/deep/*.c", &.{"lib/../../other/deep/d.c"} },
+        // Back below `src`, its file decides again.
+        .{ "../src/lib/*.h", &.{} },
+        .{ "lib/*.h", &.{} },
+    }) |case| for ([_]bool{ false, true }) |follow| {
+        errdefer std.debug.print("{s}, following {}\n", .{ case[0], follow });
+        var p: sweep.Pattern = try .compile(gpa, case[0], .{});
+        defer p.deinit();
+        var stack: ignore.Stack = .init(gpa, .{});
+        defer stack.deinit();
+        var paths = try walking.expand(gpa, io, src, .{ .pattern = &p }, .{ .order = .lexical, .follow_symlinks = follow, .ignore = &stack });
+        defer paths.deinit();
+        try pathsEqual(&paths, case[1]);
+    };
+    // A followed link's `..` is the parent of what it links to.
+    tmp.dir.symLink(io, "src", "alias", .{ .is_directory = true }) catch |err| switch (err) {
+        error.AccessDenied, error.PermissionDenied => return,
+        else => return err,
+    };
+    try tmp.dir.writeFile(io, .{ .sub_path = "top.txt", .data = "" });
+    var p: sweep.Pattern = try .compile(gpa, "alias/../*.txt", .{});
+    defer p.deinit();
+    var stack: ignore.Stack = .init(gpa, .{});
+    defer stack.deinit();
+    var paths = try walking.expand(gpa, io, tmp.dir, .{ .pattern = &p }, .{ .follow_symlinks = true, .ignore = &stack });
+    defer paths.deinit();
+    try pathsEqual(&paths, &.{"alias/../top.txt"});
+}
+
 fn failedExpansion(gpa_: std.mem.Allocator, dir: std.Io.Dir, p: *const sweep.Pattern) !void {
     var paths = try walking.expand(gpa_, std.testing.io, dir, .{ .pattern = p }, .{ .order = .lexical });
     defer paths.deinit();
