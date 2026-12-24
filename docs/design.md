@@ -121,8 +121,8 @@ the directory did, asks again.
   thread builds its own. A shared, locked stack would serialize every question.
 - Paths are `/`-separated and relative to the stack's root; a level's patterns
   are relative to its `base`. Nothing resolves `..`: a directory's level says
-  nothing about a path that leaves its base by one, and the other groups' lines
-  hold wherever a path leads.
+  nothing about a path that starts with one below its base, and the other
+  groups' lines hold wherever a path leads.
 - The stack reads its files through the caller's `Io`, at most
   `Options.max_file` (git's 100 MiB). A directory's files are opened without
   following a link (`Links.refuse`), as git refuses an in-tree link; the global

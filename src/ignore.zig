@@ -404,7 +404,8 @@ pub const Stack = struct {
 
     /// Whether `path` is excluded, by the path alone: its parents are a
     /// walk's to have decided. `path` is `/`-separated and relative to the
-    /// stack's root.
+    /// stack's root. Nothing in it is resolved: a level of group `directory`
+    /// says nothing about a path that starts with a `..` below its base.
     pub fn match(s: *Stack, path: []const u8, kind: Kind) Match {
         var best: ?Found = null;
         for (s.levels.items, 0..) |*level, i| {
@@ -418,7 +419,7 @@ pub const Stack = struct {
 
     /// Whether `path` is excluded, its parents considered, each level above
     /// it read once over the path: an excluded parent decides, and a
-    /// negation below it brings nothing back.
+    /// negation below it brings nothing back. `path` is as `match` takes it.
     pub fn matchPath(s: *Stack, path: []const u8, kind: Kind) Match {
         // The levels at and above the directory reached, linked by `next`.
         var asked = s.begin(null, s.root, path, kind);
