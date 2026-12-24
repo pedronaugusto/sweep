@@ -31,6 +31,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `ignore.Checker.match` answers for a path that starts with `/`, by the root's files alone, where it never returned.
 - With `normalization = .nfc` a lenient bracket that never closes is a literal `[` whatever follows it: `[q̃.txt` matches itself, where it was refused for a member that stays several scalars. Under strict brackets it is refused as `unclosed_bracket`.
 - With `normalization = .nfc` a bracket that `bracket_separator_literal` takes literally composes as other literal text: `[é/x]` matches either spelling of its text, however the pattern spells it.
+- `escape` writes a separator before the text where `Syntax.root_slash` takes a leading one away, and so in the editorconfig preset: `/a.c` matched `a.c` and not itself, and with `Syntax.basename` `a.c` matched `x/a.c` too.
 - `escape` with extglobs on and escapes off leaves a `!` as it is, where it wrote `[!]`, the start of a negated bracket: the pattern matches exactly the text.
 - `ignore.Stack.addDirectory` adds nothing when one of the directory's files fails, neither the levels nor the skipped files of those read before it, so a `Checker` asked again after an error holds each level once.
 - Under `bracket_separator_literal`, and so in the editorconfig preset, an escaped `[` or `]` opens and closes no bracket for the basename rule: `\[draft/notes.md` holds a separator and is anchored.

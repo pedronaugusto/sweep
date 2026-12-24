@@ -8,7 +8,8 @@ const Syntax = syntax.Syntax;
 
 /// Whether `byte` has meaning in `sx` outside brackets: git's
 /// `is_glob_special` for `Syntax.git` (`* ? [ \`), plus `{ } ,` with braces,
-/// less `[` without brackets and `\` without escapes.
+/// `{ }` with numeric ranges and `! @ + ( ) |` with extglobs, less `[` without
+/// brackets and `\` without escapes.
 pub fn isSpecial(byte: u8, sx: Syntax) bool {
     return switch (byte) {
         '*', '?' => true,
@@ -41,13 +42,24 @@ pub const EscapeError = errors: {
 /// Writes `text` as a pattern that matches exactly `text`: special bytes
 /// are `\`-escaped, or put in one-member brackets (`[*]`) when the syntax
 /// has no escapes, where a `!` stands bare: `[!` would open a negated
-/// bracket, and the `(` that could follow is quoted. Under a case-folding
-/// `Case` the pattern also matches the other case of each letter.
+/// bracket, and the `(` that could follow is quoted. Under `root_slash` a
+/// text that starts with a separator, or that `basename` would match at any
+/// depth, is written after one more separator, which anchors the pattern and
+/// is no part of what it matches.
+///
+/// What a syntax or an option adds to every pattern still holds: a
+/// case-folding `Case` matches the other case of each letter, and a text with
+/// no separator matches at any depth under `Options.anywhere`, or under
+/// `basename` without `root_slash`.
 pub fn escape(w: *std.Io.Writer, text: []const u8, sx: Syntax) EscapeError!void {
     if (!sx.escape and sx.brackets == .none) {
         for (text) |byte| if (isSpecial(byte, sx)) return error.Unrepresentable;
-        return w.writeAll(text);
     }
+    if (sx.root_slash) if (sx.separator) |sep| {
+        const other = sx.alternate_separator orelse sep;
+        const first = std.mem.findAny(u8, text, &.{ sep, other });
+        if (first == 0 or (first == null and sx.basename)) try w.writeByte(sep);
+    };
     var start: usize = 0;
     for (text, 0..) |byte, i| {
         if (!isSpecial(byte, sx) or (byte == '!' and !sx.escape)) continue;

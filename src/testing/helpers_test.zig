@@ -50,3 +50,33 @@ test "escape quotes with brackets when escapes are off" {
     w = .fixed(&out);
     try expect.failure(error.Unrepresentable, sweep.escape(&w, "a*", .{ .escape = false, .brackets = .none }));
 }
+
+/// Holds an escaped `text` to itself and to nothing a directory further down.
+fn escapeAnchored(text: []const u8, options: sweep.Options) !void {
+    errdefer std.debug.print("escape: \"{f}\" ({any})\n", .{ std.zig.fmtString(text), options });
+    var out: [64]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&out);
+    try sweep.escape(&w, text, options.syntax);
+    try std.testing.expect(try sweep.match(w.buffered(), text, options));
+    var below: [32]u8 = undefined;
+    try std.testing.expect(!try sweep.match(w.buffered(), try std.mem.print(&below, "x/{s}", .{text}), options));
+    if (std.mem.startsWith(u8, text, "/")) try std.testing.expect(!try sweep.match(w.buffered(), text[1..], options));
+}
+
+fn escapeAnchoredOne(_: void, c: *shake.Case) anyerror!void {
+    var text_buf: [24]u8 = undefined;
+    try escapeAnchored(gen.string(c.source, &text_buf, &gen.any_text), .{ .syntax = .editorconfig });
+}
+
+test "an escaped literal is anchored where a leading separator anchors" {
+    for ([_][]const u8{ "", "/", "/a.c", "//a", "a.c", "a/b.c", "[a", "[a/b]", "{1..3}" }) |text| {
+        try escapeAnchored(text, .{ .syntax = .editorconfig });
+        try escapeAnchored(text, .{ .syntax = .{ .root_slash = true } });
+        try escapeAnchored(text, .{ .syntax = .{ .root_slash = true, .basename = true, .escape = false } });
+    }
+    const windows: sweep.Options = .{ .syntax = .{ .root_slash = true, .basename = true, .escape = false, .alternate_separator = '\\' } };
+    for ([_][]const u8{ "\\a.c", "a\\b.c", "a.c" }) |text| try escapeAnchored(text, windows);
+    const plain: sweep.Options = .{ .syntax = .{ .root_slash = true, .basename = true, .escape = false, .brackets = .none } };
+    for ([_][]const u8{ "/a.c", "a.c" }) |text| try escapeAnchored(text, plain);
+    try shake.check(std.testing.allocator, {}, escapeAnchoredOne, .{ .cases = 2000 });
+}
