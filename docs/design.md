@@ -21,15 +21,16 @@ or a performance target met.
 [ci/layers.zig](../ci/layers.zig) checks the production import graph. Layers
 below are ordered from lowest to highest; imports stay within a layer or go
 downward. Paths are under `src/`. Tests have their own dependency graph;
-shakedown and preflight are lazy test/build dependencies, outside a consumer's
-runtime closure. The package is one build module, `sweep`, with the namespaces
-`sweep.glob`, `sweep.walk` and `sweep.ignore`. A second module would buy something only if a part
-had dependencies other users should not fetch or must not link something, and
-neither part does: aegis is the package's, and the walk adds only `std.Io`, which
-Zig analyses where a program names it. A program that only matches therefore
-never compiles the walk, and `zig build check-freestanding` proves the matching
-calls build for wasm32-freestanding. The layering below is enforced at file
-level by [ci/layers.zig](../ci/layers.zig), not by module boundaries.
+shakedown and preflight are development dependencies, outside what a consumer
+fetches. The package is one build module, `sweep`, with the namespaces
+`sweep.glob`, `sweep.walk` and `sweep.ignore`. A second module would buy
+something only if a part had dependencies other users should not fetch or must
+not link something, and no part does: aegis is the package's, and the walk and
+the ignore stacks add only `std.Io`, which Zig analyses where a program names
+it. A program that only matches therefore never compiles either, and `zig build
+check-freestanding` proves the matching calls build for wasm32-freestanding. The
+layering below is enforced at file level by [ci/layers.zig](../ci/layers.zig),
+not by module boundaries.
 
 | Layer | Files and responsibility |
 |---|---|
@@ -42,10 +43,11 @@ level by [ci/layers.zig](../ci/layers.zig), not by module boundaries.
 | Compiled patterns and lazy DFAs | `pattern.zig` owns a compiled Pattern; `lazy.zig` owns set automata and their mutable DFA caches; `relative.zig` reads a walk's paths that hold `.` or `..`. |
 | Sets | `set.zig` owns entry order, immutable partitions and query aggregation. |
 | Line grammar | `gitignore.zig` parses a borrowed line. |
-| Ignore stacks | `ignore.zig` stacks files as git's `dir.c` does: one `Set` and cache per level, ranked by group (files, directories, command line) and then by the order added, an excluded parent deciding. It reads files through aegis with a stated limit, and an in-tree file with no follow. |
-| Walking | `walk.zig` owns traversal state above Pattern/Set pruning. |
-| Concern facades | `glob.zig` exposes pure computation as the namespace `sweep.glob`; `walk.zig` exposes optional filesystem expansion as `sweep.walk` and imports only `glob.zig`. |
-| Public facade | `sweep.zig` is the module root: it exposes both namespaces and reexports their names at the root, without becoming their state owner. |
+| Input | `input.zig` is the one reader of the caller's files: an ignore file held to a stated limit, opened through a link or refusing one. |
+| Ignore stacks | `ignore.zig` stacks files as git's `dir.c` does: one `Set` and cache per level, ranked by group (files, directories, command line) and then by the order added, an excluded parent deciding. It reads its files through `input.zig`, an in-tree file with no follow. |
+| Glob facade | `glob.zig` exposes pure computation as the namespace `sweep.glob`. |
+| Walking | `walk.zig` owns traversal state above Pattern/Set pruning, and is the namespace `sweep.walk`. It reads patterns and sets through `glob.zig`, asks an ignore stack, tells a refused link by `input.zig` and decides paths with `.` or `..` by `relative.zig`. |
+| Public facade | `sweep.zig` is the module root: it exposes `glob`, `walk` and `ignore` and reexports the common names of the first two at the root, without becoming their state owner. |
 
 `Pattern` owns its compiled program and copied source. Its ordinary queries use
 local scratch, so threads share no mutable matching state. `Set` owns immutable
@@ -201,13 +203,14 @@ patterns use an allocated Set rather than unbounded stack storage.
 
 Orthogonal Syntax fields specify separator, globstar, escape, brackets, braces,
 units and leading-dot behavior, with additional editorconfig/extglob options.
-Presets name combinations without adding hidden matching rules. `globstar` is
-an enum (`off`, `component`, `anywhere`) because component and unrestricted
-cross-directory stars are different languages. `anywhere` supplies gitignore's
-basename rule for separator-free patterns. `a/**` matches `a/`, never `a`.
-Paths retain their spelling: dot components and duplicate separators are not
-collapsed. An optional `alternate_separator` is recognized by the parser and
-subject reader; callers need not rewrite syntax to supply native separators.
+Presets name combinations without adding hidden matching rules. `globstar` is an
+enum (`off`, `component`, `anywhere`) because component and unrestricted
+cross-directory stars are different languages. `Options.anywhere` is another
+thing: gitignore's basename rule for separator-free patterns. `a/**` matches
+`a/`, never `a`. Paths retain their spelling: dot components and duplicate
+separators are not collapsed. An optional `alternate_separator` is recognized by
+the parser and subject reader; callers need not rewrite syntax to supply native
+separators.
 
 Default options use `Syntax.git`, byte units, sensitive case and exact
 normalization. `Syntax.git_text` removes the separator restriction.
@@ -320,8 +323,7 @@ consumption contract. Capture-history sizing uses checked multiplication before
 allocating its state-by-capture matrices. Accept indices use a ranged integer
 before packing the directory bit into the instruction operand.
 
-Retained raw sites carry `aegis:` reasons beside their declarations or kernels.
-They fall into three classes in this implementation:
+Raw scalars remain in three classes of sites:
 
 - Measured boundary: parser/builder slice cursors, NFA/DFA/cache states, private
   set/table query indices and capture histories operate on validated programs,
@@ -338,13 +340,16 @@ They fall into three classes in this implementation:
   source/subject bytes. Unicode scalars, combining classes and source cursors
   are separate fields bounded by their tables or borrowed slice.
 
-There are no secrets, locks beside shared data, or foreign numeric identities
-in the pure matcher. Aegis's currently published API supplies no input marker
-or owned compilation container; validation and cleanup remain with sweep's
-existing parser and explicit allocating owners. No speculative layer is added.
+There are no secrets, locks beside shared data, or foreign numeric identities in
+the pure matcher. A line of an ignore file carries aegis's input marker until
+`ignore.zig` has parsed it, the directories a walk opens are aegis's `own.Dir`,
+and a DFA cache is one `parts.Block`. A pattern's text is validated by the
+parser itself.
 
-The package preflight configuration selects Glint A004 as a gate for adopted
-identity, unit and integer domains. Its source selection includes tests, benchmarks,
-examples and CI drivers. The pinned published preflight predates Glint orchestration,
-and published Glint G3 admits aegis reports only; these gate settings await G4
-execution. Compiler rejection checks already enforce the public domain distinctions.
+[ci/preflight.json](../ci/preflight.json) makes four of the lint's rules fail
+the check over the sources, tests, benchmarks, examples, CI drivers and build
+script: a function over the length limit (P003), a reach into the state of one
+of aegis's types (A001), such a type's bare value in arithmetic (A004) and a
+discarded error (Z026). [glint.json](../glint.json) names the one input seam and
+the std declaration sweep never calls, `Io.async`: the caller owns asynchronous
+work. Compile-failure checks hold the public domain distinctions.

@@ -16,14 +16,15 @@ git+https://github.com/pedronaugusto/sweep`, then obtain the `sweep` module thro
 `b.dependency` and add it to your executable's imports. sweep depends at runtime
 on [aegis](https://github.com/pedronaugusto/aegis), the std-only safety library, and
 [xenoglyph](https://github.com/pedronaugusto/xenoglyph), whose Unicode normalization
-its Unicode case and form rules read. Its matching and capture APIs build for every target,
+and case folding data its own rules read. Its matching and capture APIs build for every target,
 wasm32-freestanding included. Optional filesystem expansion uses `std.Io`.
-There is one module, `sweep`, with two namespaces: `sweep.glob` (pure matching
-and Unicode transforms) and `sweep.walk` (filesystem expansion); the common
-names are also at the root. A program that only matches never compiles the walk.
+There is one module, `sweep`, with three namespaces: `sweep.glob` (pure matching
+and Unicode transforms), `sweep.walk` (filesystem expansion) and `sweep.ignore`
+(ignore files stacked as git stacks them); the common names of the first two are
+also at the root. A program that only matches compiles neither of the others.
 See [the design](docs/design.md) for ownership, layers and matching bounds.
 
-The package a project fetches is sweep's build files, its Zig sources and its docs: 144 KB
+The package a project fetches is sweep's build files, its Zig sources and its docs: 172 KB
 compressed, 0.6 MiB unpacked. Its test data (the UCD's NormalizationTest.txt and CaseFolding.txt,
 the pattern corpora) stays in the repository under `testdata/`.
 
@@ -179,6 +180,7 @@ One parser reads every dialect; each `Syntax` field is independent:
 | Field | Meaning |
 |---|---|
 | `separator` | `*`, `?` and brackets never match it, and `**` standing between two of them is a globstar. `null` is text mode: `*` matches anything. |
+| `alternate_separator` | A second spelling of the separator, in patterns and subjects: `\` for native Windows paths, with `escape` off. |
 | `globstar` | `.component`: `**` as a whole component matches zero or more components, and is `*` anywhere else. `.anywhere`: every `**` matches any run. `.off`: `**` is `*`. |
 | `escape` | `\x` matches `x`, inside brackets too. A trailing lone `\` is an invalid pattern. |
 | `brackets` | `.strict`: an unclosed `[` or an unknown `[:class:]` is an invalid pattern. `.lenient`: an unclosed `[` is a literal. `.none`: `[` is a literal. |
@@ -302,7 +304,7 @@ a caller-supplied `std.Io`.
 
 - [Zig](https://ziglang.org) 0.17.1 and its standard library; nothing is linked.
 - [aegis](https://github.com/pedronaugusto/aegis) (checked integers, owned handles, assertions) and
-  [xenoglyph](https://github.com/pedronaugusto/xenoglyph) (Unicode normalization) at runtime.
+  [xenoglyph](https://github.com/pedronaugusto/xenoglyph) (Unicode normalization and case folding data) at runtime.
 - [bay](https://github.com/pedronaugusto/bay) runs sweep's development. [preflight](https://github.com/pedronaugusto/preflight) (the source checks, the tests and CI) and [shakedown](https://github.com/pedronaugusto/shakedown) (the test doubles) are dev dependencies through bay, which a project that depends on sweep never sees.
 
 ## Testing
@@ -329,9 +331,10 @@ further. The release tier runs `bay hardened` (the suite with safety on and
 `bay hardened-tsan` (the suite under ThreadSanitizer).
 
 `bay bench` times sweep's own workloads in ReleaseFast: single patterns one-shot
-and compiled over a synthetic tree, compile times, set queries at 100 to 10,000 entries,
-the adversarial shapes, 9000-unit prefix and repeated-star Sets, integer ranges, regular extglobs,
-Unicode folding, captures and a pruned filesystem expansion. Run from `zig-out/bench`, `bench
+and compiled over a synthetic tree, compile times, set queries at 100 to 10,000 entries
+and at the size of one ignore file, the adversarial shapes, 9000-unit prefix and
+repeated-star Sets, integer ranges, regular extglobs, Unicode folding, captures, a
+pruned filesystem expansion and a walk with nested ignore files. Run from `zig-out/bench`, `bench
 --json` prints JSON lines. `bay test` runs it once at its smallest size with
 `--smoke`; CI times nothing.
 
