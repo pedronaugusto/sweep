@@ -6,23 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [0.4.5] - 2026-12-22
-
-### Changed
-
-- A walk with `Options.ignore` asks the ignore stack only about the entries its pattern or set would return or enter.
-- `ignore.Stack.matchPath`, and so an `ignore.Checker`, asks only the levels at and above a path's directory, whatever the number of directories read.
-- A walk with `Options.ignore` allocates less for each ignore file it meets: one a set scans, at most 32 plain patterns, is held as the entries the walk asks one by one, with no hash tables, automaton or DFA cache beside them.
-- A `Set` query hashes only the bytes its hash tables are looked up by: none when every entry is the automaton's, and the last component alone when the tables hold base names and extensions.
-- Development on shakedown 0.8.2.
-
-### Fixed
-
-- An ignore file that begins with a UTF-8 byte order mark keeps its first pattern, as in git: the mark was read as part of it, so that line matched nothing.
 ### Fixed
 
 - A `Set` tells apart any number of distinct scalars: its unit classes are counted in 32 bits, where a reading with more than 65,535 of them could not be built. The literals divide the scalars in one pass, so building a UTF-8 set no longer takes time proportional to the square of its non-ASCII literals.
-- An ignore file that starts with a UTF-8 byte order mark has its first line read without it, as git reads one: the line's pattern matches, and a comment stays a comment.
 - A `Set.ancestors` pass that finishes on the NFA answers alike whatever else is asked of its cache between two steps: such a query makes the next step read the subject from its start again, as it does for a pass on the cache's states.
 - With `normalization = .nfc` an escaped backslash in a bracket is a member of it, alone or as a range's end (`[\\]`, `[+-\\]`), as it is without.
 - With `normalization = .nfc` and `case = .ascii_git` an escape keeps the case of its own letter alone: `\#README` matches `#readme`, and `a\B` matches nothing, as without `.nfc`.
@@ -44,6 +30,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A `Walk` in lexical order that returned an error and is asked again returns every match it had read before the error, in order with those after it.
 - Reading a pattern of lenient brackets that never close takes time proportional to its length: a `[` read as far as one before it that ran off the pattern's end is a literal at once.
 - A walk with a `Set` of no entries returns nothing, where it failed with `error.InvalidSeparator`.
+
+## [0.4.5] - 2026-12-22
+
+### Changed
+
+- A walk with `Options.ignore` asks the ignore stack only about the entries its pattern or set would return or enter.
+- `ignore.Stack.matchPath`, and so an `ignore.Checker`, asks only the levels at and above a path's directory, whatever the number of directories read.
+- A walk with `Options.ignore` allocates less for each ignore file it meets: one a set scans, at most 32 plain patterns, is held as the entries the walk asks one by one, with no hash tables, automaton or DFA cache beside them.
+- A `Set` query hashes only the bytes its hash tables are looked up by: none when every entry is the automaton's, and the last component alone when the tables hold base names and extensions.
+- Development on shakedown 0.8.2.
+
+### Fixed
+
+- An ignore file that begins with a UTF-8 byte order mark keeps its first pattern, as in git: the mark was read as part of it, so that line matched nothing.
 
 ## [0.4.4] - 2026-12-20
 
