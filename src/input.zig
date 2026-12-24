@@ -60,7 +60,7 @@ pub fn directory(io: Io, dir: Io.Dir, path: []const u8) (Io.Dir.OpenError || Io.
 }
 
 /// The file at `path` under `dir`, at most `max` bytes, owned by the caller;
-/// null where there is none.
+/// null where there is none, as below a name that is itself a file.
 pub fn file(io: Io, dir: Io.Dir, path: []const u8, gpa: std.mem.Allocator, max: aegis.units.Bytes(u64), links: Links) ReadError!?[]u8 {
     const bytes = switch (links) {
         .follow => aegis.own.readFile(io, dir, path, gpa, max),
@@ -68,7 +68,7 @@ pub fn file(io: Io, dir: Io.Dir, path: []const u8, gpa: std.mem.Allocator, max: 
             // The open itself refuses a link (`O_NOFOLLOW`, git's
             // `open_nofollow`): nothing is looked at before it.
             const opened = dir.openFile(io, path, .{ .follow_symlinks = false }) catch |err| switch (err) {
-                error.FileNotFound => return null,
+                error.FileNotFound, error.NotDir => return null,
                 else => |e| return if (noFollow(io, dir, path, false, e) == error.SymLinkLoop) error.LinkRefused else e,
             };
             defer opened.close(io);
@@ -76,7 +76,7 @@ pub fn file(io: Io, dir: Io.Dir, path: []const u8, gpa: std.mem.Allocator, max: 
         },
     };
     return bytes catch |err| switch (err) {
-        error.FileNotFound => null,
+        error.FileNotFound, error.NotDir => null,
         error.StreamTooLong => error.FileTooLarge,
         else => |e| e,
     };

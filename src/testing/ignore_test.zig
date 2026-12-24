@@ -564,6 +564,21 @@ test "a directory one of whose files fails adds none of them, however often it i
     try expect.equal(0, stack.skipped().len);
 }
 
+test "a file below a name that is itself a file is absent" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // As in a linked worktree, whose `.git` is a file.
+    try write(io, tmp.dir, ".git", "gitdir: elsewhere\n");
+    for ([_]ignore.Unreadable{ .fail, .skip }) |unreadable| for ([_]ignore.Links{ .follow, .refuse }) |links| {
+        var stack: ignore.Stack = .init(gpa, .{ .unreadable = unreadable });
+        defer stack.deinit();
+        try stack.addFile(io, tmp.dir, ".git/info/exclude", .{ .group = .file, .source = ".git/info/exclude" }, links);
+        try expect.equal(0, stack.levels.items.len);
+        try expect.equal(0, stack.skipped().len);
+    };
+}
+
 test "a checker reads no ignore file through a link, however far below it" {
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});
