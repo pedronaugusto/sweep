@@ -564,6 +564,21 @@ test "a directory one of whose files fails adds none of them, however often it i
     try expect.equal(0, stack.skipped().len);
 }
 
+test "a checker reads nothing of the tree but its root for a path that starts with a slash" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try write(io, tmp.dir, ".gitignore", "*.o\n");
+    try write(io, tmp.dir, "a/.gitignore", "*.c\n");
+    var c: ignore.Checker = .init(.init(gpa, .{}), tmp.dir);
+    defer c.deinit();
+    for ([_][]const u8{ "/a/x.c", "/a/b/x.c", "/", "//", "//a/x.c", "" }) |path| {
+        errdefer std.debug.print("{s}\n", .{path});
+        try std.testing.expect(!(try c.match(io, path, .file)).excluded);
+        try expect.equal(1, c.stack.levels.items.len);
+    }
+}
+
 test "a checker hands its stack back with every level it read, the caller's first" {
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});

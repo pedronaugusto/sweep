@@ -559,8 +559,9 @@ pub const Checker = struct {
                 try c.readDirectory(io, key);
                 c.read.putAssumeCapacity(key, {});
             }
-            const slash = std.mem.findScalarPos(u8, path, if (end == 0) 0 else end + 1, '/') orelse return;
-            end = slash;
+            end = std.mem.findScalarPos(u8, path, if (end == 0) 0 else end + 1, '/') orelse return;
+            // A path that starts with `/` is below no directory of the tree.
+            if (end == 0) return;
         }
     }
 
