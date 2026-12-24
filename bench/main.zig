@@ -13,8 +13,8 @@
 //! - stack: a generated tree walked with nested ignore files on `ignore.Stack`,
 //!   against the same walk with none.
 //!
-//! Timings are wall-clock on this machine; `bay test` runs
-//! it once with `--smoke`, for its answers and not its times.
+//! Timings are wall-clock on this machine; `bay test` runs it once with
+//! `--smoke`, for its answers and not its times.
 const std = @import("std");
 const sweep = @import("sweep");
 const gen = @import("gen.zig");

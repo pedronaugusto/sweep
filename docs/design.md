@@ -186,18 +186,20 @@ automaton remain for `ancestors` and `leadsTo`, which follow a prefix at a
 time. Both executors answer from the same compiled entries, and the tests
 compare them with each other and with one compiled pattern per entry.
 
-A Set cache allocates once, at initialization, one block per reading that has
-an automaton and nothing for one that has none. A reading takes only what its
-entries can use, 8 KiB and 2 KiB an entry (several times the states the
-measured sets reach), at most the capacity named, so a small set costs a small
-cache whatever the caller allows. Exhaustion clears DFA states; more than
-three clears in a query with excessive state construction switches that query
-to NFA simulation. Capacity changes speed, never answers or the bound. Statistics
-record states, clears and fallbacks. The engine allocates nothing after scratch
-setup; `Set.all` can grow the caller's output list. One-shot scratch is bounded
-(1024 units, 64 classes and further range/group limits); `Pattern` accepts up to
-8192 units. Exhausted construction scratch returns `PatternTooLong`; larger
-patterns use an allocated Set rather than unbounded stack storage.
+A Set cache allocates once, at initialization, one block per reading that has an
+automaton and nothing for one that has none. A reading takes only what its
+entries can use, 8 KiB and 2 KiB an entry (several times the states the measured
+sets reach), at most the capacity named, so a small set costs a small cache
+whatever the caller allows; however little is named, a few of the largest states
+fit, and the scratch that builds them stands beside. Exhaustion clears DFA
+states; more than three clears in a query with excessive state construction
+switches that query to NFA simulation. Capacity changes speed, never answers or
+the bound. Statistics record states, clears and fallbacks. The engine allocates
+nothing after scratch setup; `Set.all` can grow the caller's output list.
+One-shot scratch is bounded (1024 units, 64 classes and further range/group
+limits); `Pattern` accepts up to 8192 units. Exhausted construction scratch
+returns `PatternTooLong`; larger patterns use an allocated Set rather than
+unbounded stack storage.
 
 ## Dialects and exact defaults
 
@@ -346,10 +348,12 @@ the pure matcher. A line of an ignore file carries aegis's input marker until
 and a DFA cache is one `parts.Block`. A pattern's text is validated by the
 parser itself.
 
-[ci/preflight.json](../ci/preflight.json) makes four of the lint's rules fail
-the check over the sources, tests, benchmarks, examples, CI drivers and build
-script: a function over the length limit (P003), a reach into the state of one
-of aegis's types (A001), such a type's bare value in arithmetic (A004) and a
-discarded error (Z026). [glint.json](../glint.json) names the one input seam and
-the std declaration sweep never calls, `Io.async`: the caller owns asynchronous
-work. Compile-failure checks hold the public domain distinctions.
+The lint reads the sources, tests, benchmarks, examples, CI drivers and build
+script. Beside the rules preflight gates by default,
+[ci/preflight.json](../ci/preflight.json) names four that must fail the check
+whatever those defaults are: a function in `src` over the length limit (P003), a
+reach into the state of one of aegis's types (A001), such a type's bare value in
+arithmetic (A004) and, outside tests, a discarded error (Z026).
+[glint.json](../glint.json) names the one input seam and the std declaration
+sweep never calls, `Io.async`: the caller owns asynchronous work.
+Compile-failure checks hold the public domain distinctions.

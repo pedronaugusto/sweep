@@ -195,7 +195,9 @@ pub const Cache = struct {
     generation: u32 = 0,
     stats: Stats = .{},
 
-    /// A cache for `a` of at most `capacity` bytes, in one allocation. An
+    /// A cache for `a`, in one allocation: its states in at most `capacity`
+    /// bytes, or in room for sixteen, four of them the largest there can be,
+    /// where that is more, and the scratch that builds them beside. An
     /// automaton with no entries needs none, and one with few takes no more
     /// than its states can use: `capacity` is what a set may be given, never
     /// what a small one is charged.

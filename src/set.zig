@@ -263,7 +263,9 @@ pub const Set = struct {
         pub const Options = struct {
             /// Most bytes for each reading's states. A reading takes only
             /// what its entries can use, about 8 KiB and 2 KiB an entry, so
-            /// a small set costs a small cache whatever is named here.
+            /// a small set costs a small cache whatever is named here, and
+            /// always has room for a few of its largest states, however
+            /// little is.
             capacity: StorageBytes = .fromRaw(1 << 21),
         };
 
