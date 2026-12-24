@@ -200,14 +200,15 @@ test "t0008: whitespace, quoting and backslashes" {
 }
 
 test "t0008: links followed in the global files, refused in the tree" {
-    // A symbolic link needs a privilege on Windows, and git there opens
-    // without O_NOFOLLOW.
-    if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     try write(io, tmp.dir, "ignore", "*\n");
-    try tmp.dir.symLink(io, "ignore", "symlink", .{});
+    // A symbolic link needs a privilege on Windows.
+    tmp.dir.symLink(io, "ignore", "symlink", .{}) catch |err| switch (err) {
+        error.AccessDenied, error.PermissionDenied => return error.SkipZigTest,
+        else => return err,
+    };
     {
         var s: ignore.Stack = .init(gpa, .{});
         defer s.deinit();

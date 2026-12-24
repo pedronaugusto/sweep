@@ -48,15 +48,19 @@ pub fn directory(io: Io, dir: Io.Dir, path: []const u8) (Io.Dir.OpenError || Io.
         error.FileNotFound, error.NotDir, error.SymLinkLoop => return null,
         else => |e| return e,
     };
-    // Windows opens the link itself where the others refuse it.
-    if (builtin.target.os.tag == .windows) {
-        errdefer opened.close(io);
-        if ((try opened.stat(io)).kind == .sym_link) {
-            opened.close(io);
-            return null;
-        }
+    errdefer opened.close(io);
+    if (try isLink(io, opened)) {
+        opened.close(io);
+        return null;
     }
     return opened;
+}
+
+/// Whether `opened`, a file or a directory opened without following links, is
+/// a link itself: Windows opens one where every other system refuses to.
+fn isLink(io: Io, opened: anytype) Io.File.StatError!bool {
+    if (builtin.target.os.tag != .windows) return false;
+    return (try opened.stat(io)).kind == .sym_link;
 }
 
 /// The file at `path` under `dir`, at most `max` bytes, owned by the caller;
@@ -65,13 +69,15 @@ pub fn file(io: Io, dir: Io.Dir, path: []const u8, gpa: std.mem.Allocator, max: 
     const bytes = switch (links) {
         .follow => aegis.own.readFile(io, dir, path, gpa, max),
         .refuse => opened: {
-            // The open itself refuses a link (`O_NOFOLLOW`, git's
-            // `open_nofollow`): nothing is looked at before it.
+            // The open itself refuses a link, or opens the link and not what
+            // it leads to (`O_NOFOLLOW`, git's `open_nofollow`): nothing is
+            // looked at before it.
             const opened = dir.openFile(io, path, .{ .follow_symlinks = false }) catch |err| switch (err) {
                 error.FileNotFound, error.NotDir => return null,
                 else => |e| return if (noFollow(io, dir, path, false, e) == error.SymLinkLoop) error.LinkRefused else e,
             };
             defer opened.close(io);
+            if (try isLink(io, opened)) return error.LinkRefused;
             break :opened aegis.own.readOpened(io, opened, gpa, max);
         },
     };

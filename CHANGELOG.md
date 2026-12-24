@@ -27,6 +27,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A walk with `follow_symlinks` skips a link whose target runs through a regular file (`link -> README/x`) on Linux as on the other systems, where it failed with `error.NotDir`.
 - `ignore.Stack.addFile` adds nothing for a path below a name that is itself a file, such as `.git/info/exclude` in a linked worktree, where it failed with `error.NotDir` or listed the file as skipped.
 - `ignore.Checker` reads no ignore file through a link: `link/sub/x.c` was decided by the `.gitignore` of `sub` in the link's target, outside the tree, and on macOS and FreeBSD any path below a link failed with `error.SymLinkLoop`.
+- `ignore.Stack.addDirectory` refuses an ignore file that is a link on Windows as elsewhere, with `error.LinkRefused` or in `skipped`, where it read the link itself as a file.
 - `ignore.Checker` reads the ignore files of a directory that was not there when a path below it was first asked about, where it took them for absent from then on.
 - `ignore.Checker.match` answers for a path that starts with `/`, by the root's files alone, where it never returned.
 - With `normalization = .nfc` a lenient bracket that never closes is a literal `[` whatever follows it: `[q̃.txt` matches itself, where it was refused for a member that stays several scalars. Under strict brackets it is refused as `unclosed_bracket`.
