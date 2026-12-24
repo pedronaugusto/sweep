@@ -24,6 +24,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `ignore.Checker` reads no ignore file through a link: `link/sub/x.c` was decided by the `.gitignore` of `sub` in the link's target, outside the tree, and on macOS and FreeBSD any path below a link failed with `error.SymLinkLoop`.
 - `ignore.Checker` reads the ignore files of a directory that was not there when a path below it was first asked about, where it took them for absent from then on.
 - `ignore.Checker.match` answers for a path that starts with `/`, by the root's files alone, where it never returned.
+- With `normalization = .nfc` a lenient bracket that never closes is a literal `[` whatever follows it: `[q̃.txt` matches itself, where it was refused for a member that stays several scalars. Under strict brackets it is refused as `unclosed_bracket`.
 - With `normalization = .nfc` a bracket that `bracket_separator_literal` takes literally composes as other literal text: `[é/x]` matches either spelling of its text, however the pattern spells it.
 - `escape` with extglobs on and escapes off leaves a `!` as it is, where it wrote `[!]`, the start of a negated bracket: the pattern matches exactly the text.
 - `ignore.Stack.addDirectory` adds nothing when one of the directory's files fails, neither the levels nor the skipped files of those read before it, so a `Checker` asked again after an error holds each level once.

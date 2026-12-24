@@ -248,7 +248,9 @@ plain e. `?` consumes one composed scalar, not one byte or one grapheme.
 Ranges use composed endpoints and negation tests composed class membership.
 A member that remains multiple scalars after NFC is rejected at pattern compile
 with `InvalidPattern` and diagnostic `multi_scalar_member`; silently treating
-its decomposition as alternative class members would accept different names.
+its decomposition as alternative class members would accept different names. That
+is decided once its bracket is known to close: a lenient one that never does is
+literal text.
 Composition precedes optional case folding in the shared reading path.
 
 Canonical decomposition is complete, with stable canonical ordering, composition

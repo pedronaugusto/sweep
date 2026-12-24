@@ -50,6 +50,34 @@ test "NFC parsed syntax and composed wildcard boundaries" {
     try t.expect(!try sweep.match("[é]", "e\u{301}", .{}));
 }
 
+test "a bracket that never closes is literal, whatever its text composes to" {
+    const lenient: sweep.Options = .{ .syntax = .posix, .normalization = .nfc };
+    for ([_]struct { []const u8, []const u8, bool }{
+        .{ "[q\u{303}.txt", "[q\u{303}.txt", true },
+        .{ "[a-q\u{303}", "[a-q\u{303}", true },
+        .{ "[[q\u{303}*", "[[q\u{303}x", true },
+        .{ "[q\u{303}", "q", false },
+        .{ "[q\u{303}", "[q", false },
+    }) |row| {
+        errdefer std.debug.print("{s}\n", .{row[0]});
+        try expect.equal(row[2], try sweep.match(row[0], row[1], lenient));
+        var p = try sweep.Pattern.compile(t.allocator, row[0], lenient);
+        defer p.deinit();
+        try expect.equal(row[2], p.matches(row[1]));
+    }
+    // One that closes is refused where the member stands, and an unclosed
+    // one under strict brackets for being unclosed.
+    var diagnostics: sweep.Diagnostics = .{};
+    var given = lenient;
+    given.diagnostics = &diagnostics;
+    try expect.failure(error.InvalidPattern, sweep.match("x[a-q\u{303}q\u{301}]", "a", given));
+    try expect.equal(sweep.Diagnostics.Reason.multi_scalar_member, diagnostics.reason);
+    try expect.equal(@as(usize, 4), diagnostics.offset);
+    given.syntax.brackets = .strict;
+    try expect.failure(error.InvalidPattern, sweep.match("[q\u{303}", "a", given));
+    try expect.equal(sweep.Diagnostics.Reason.unclosed_bracket, diagnostics.reason);
+}
+
 test "an escaped backslash in a bracket is a member, composed or not" {
     const rows = [_]struct { []const u8, []const u8, bool }{
         .{ "[\\\\]", "\\", true },

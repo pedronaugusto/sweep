@@ -100,6 +100,9 @@ const Place = struct {
 const Member = struct {
     is: union(enum) { single: Code, range: Code, posix: class_mod.Posix },
     next: Place,
+    /// Where a member stands that stays several scalars composed: the
+    /// bracket is refused once it is known to close.
+    several: ?usize = null,
 };
 
 const Parser = struct {
@@ -304,8 +307,9 @@ const Parser = struct {
         return end;
     }
     /// The bracket member at `at` and the bytes it spans, its escape
-    /// included. A backslash that ends the pattern quotes nothing.
-    fn member(p: *Parser, comptime normalized: bool, at: usize) RunError!struct { code: Code, len: usize } {
+    /// included; `several` where it stays more than one scalar composed. A
+    /// backslash that ends the pattern quotes nothing.
+    fn member(p: *const Parser, comptime normalized: bool, at: usize) struct { code: Code, len: usize, several: ?usize = null } {
         if (!normalized) {
             const escaped = p.options.syntax.escape and p.pattern[at] == '\\' and at + 1 < p.pattern.len;
             const u = p.decode(at + @intFromBool(escaped));
@@ -327,7 +331,7 @@ const Parser = struct {
                         continue;
                     }
                 };
-                return p.fail(.multi_scalar_member, at);
+                return .{ .code = cp, .len = len, .several = at };
             }
         }
         return .{ .code = cp, .len = len };
@@ -432,6 +436,7 @@ const Parser = struct {
         if (try p.isLost(normalized, p.lost[0..p.lost_len], start)) return p.unclosed(i);
         var lost = p.lost;
         var from = start;
+        var several: ?usize = null;
         const closed = while (true) {
             const read = try p.readMember(normalized, from) orelse break false;
             switch (read.is) {
@@ -439,6 +444,7 @@ const Parser = struct {
                 .range => |high| filler.range(from.prev, high),
                 .posix => |named| filler.posix(named),
             }
+            if (several == null) several = read.several;
             from = read.next;
             if (from.at < pattern.len and pattern[from.at] == ']') break true;
             if (try p.isLost(normalized, lost[0..p.lost_len], from)) break false;
@@ -447,6 +453,7 @@ const Parser = struct {
             p.lose(start);
             return p.unclosed(i);
         }
+        if (several) |at| return p.fail(.multi_scalar_member, at);
         // Folding letter separators still permits their other case. The
         // consuming predicate excludes the raw separator independently.
         const separator = if (p.options.case == .unicode and p.reading.separator != null and (unit.isUpper(p.reading.separator.?) or unit.isLower(p.reading.separator.?))) null else p.reading.separator;
@@ -468,8 +475,8 @@ const Parser = struct {
         p.reads += 1;
         const c = pattern[at];
         if (c == '-' and from.prev != 0 and at + 1 < pattern.len and pattern[at + 1] != ']') {
-            const high = try p.member(normalized, at + 1);
-            return .{ .is = .{ .range = high.code }, .next = .{ .at = at + 1 + high.len } };
+            const high = p.member(normalized, at + 1);
+            return .{ .is = .{ .range = high.code }, .next = .{ .at = at + 1 + high.len }, .several = high.several };
         }
         if (c == '[' and at + 1 < pattern.len and pattern[at + 1] == ':') {
             const name_start = at + 2;
@@ -481,8 +488,8 @@ const Parser = struct {
                 return p.fail(.unknown_class, at);
             return .{ .is = .{ .posix = named }, .next = .{ .at = end + 1 } };
         }
-        const u = try p.member(normalized, at);
-        return .{ .is = .{ .single = u.code }, .next = .{ .at = at + u.len, .prev = u.code } };
+        const u = p.member(normalized, at);
+        return .{ .is = .{ .single = u.code }, .next = .{ .at = at + u.len, .prev = u.code }, .several = u.several };
     }
 
     /// The first `]` at or after `from`, kept for every place up to it.
@@ -643,7 +650,7 @@ test "lenient brackets that never close are read in time linear in the pattern" 
         .{ .syntax = .posix, .normalization = .nfc },
         .{ .syntax = literal },
     };
-    const heads = [_][]const u8{ "[", "[a", "[-", "[--", "[!", "[[-", "[:", "[\\]", "[a-\\]-", "[:\\]", "[\u{e9}-" };
+    const heads = [_][]const u8{ "[", "[a", "[-", "[--", "[!", "[[-", "[:", "[\\]", "[a-\\]-", "[:\\]", "[\u{e9}-", "[q\u{303}" };
     for (every) |options| for (heads) |head| for ([_][]const u8{ "", "x[:alpha:]", "/" }) |tail| {
         const count = 2048;
         var text: std.ArrayList(u8) = .empty;
