@@ -107,8 +107,9 @@ prints it, `negated`) names the line that decided. `mark` and `popTo` drop a
 directory's levels as a walk leaves it. `Checker` answers one path at a time
 outside a walk (a watcher, a checkout): it reads each directory's files the
 first time a path below it is asked about, shallowest first, never inside an
-excluded directory, and counts a directory read only once its files were read
-or found absent, so a failed question asks again.
+excluded directory nor through a link, and counts a directory read only once
+its files were read or found absent, so a question that failed, or came before
+the directory did, asks again.
 
 - One `Set` per level, not one for the stack: a walk pushes and pops levels,
   and a single set would be rebuilt at every directory.

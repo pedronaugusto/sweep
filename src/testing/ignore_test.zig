@@ -564,6 +564,33 @@ test "a directory one of whose files fails adds none of them, however often it i
     try expect.equal(0, stack.skipped().len);
 }
 
+test "a checker reads no ignore file through a link, however far below it" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try write(io, tmp.dir, "real/.gitignore", "*.c\n");
+    try write(io, tmp.dir, "real/sub/.gitignore", "*.c\n");
+    try write(io, tmp.dir, "tree/file", "");
+    const root = try tmp.dir.openDir(io, "tree", .{});
+    defer root.close(io);
+    const target = try tmp.dir.realPathFileAlloc(io, "real", gpa);
+    defer gpa.free(target);
+    root.symLink(io, target, "link", .{ .is_directory = true }) catch |err| switch (err) {
+        error.AccessDenied, error.PermissionDenied => return error.SkipZigTest,
+        else => return err,
+    };
+    var c: ignore.Checker = .init(.init(gpa, .{}), root);
+    defer c.deinit();
+    for (0..2) |_| for ([_][]const u8{ "link/x.c", "link/sub/x.c", "file/sub/x.c", "absent/sub/x.c" }) |path| {
+        errdefer std.debug.print("{s}\n", .{path});
+        try std.testing.expect(!(try c.match(io, path, .file)).excluded);
+        try expect.equal(0, c.stack.levels.items.len);
+    };
+    // A directory that was not there is read once it is.
+    try write(io, root, "absent/sub/.gitignore", "*.c\n");
+    try std.testing.expect((try c.match(io, "absent/sub/x.c", .file)).excluded);
+}
+
 test "a checker reads nothing of the tree but its root for a path that starts with a slash" {
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});

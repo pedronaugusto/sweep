@@ -501,8 +501,10 @@ fn joined(gpa: Allocator, base: []const u8, name: []const u8) Allocator.Error![]
 /// of every directory above a path are read the first time a path below it
 /// is asked about, the shallowest first, so a deeper file still overrides a
 /// shallower one; those inside an excluded directory are never read, as git
-/// reads none. A directory counts as read only once its files were read
-/// or found absent, so a question that failed asks again.
+/// reads none, and neither is anything reached through a link, which the
+/// tree holds as an entry. A directory counts as read only once its files
+/// were read or found absent, so a question that failed, or was asked before
+/// the directory was there, asks again.
 pub const Checker = struct {
     /// The levels: the caller's first (the `file` group, any command line),
     /// then each directory's as it is read. Owned.
@@ -556,7 +558,11 @@ pub const Checker = struct {
                 try c.read.ensureUnusedCapacity(gpa, 1);
                 const key = try gpa.dupe(u8, dir);
                 errdefer gpa.free(key);
-                try c.readDirectory(io, key);
+                if (!try c.readDirectory(io, key)) {
+                    // The tree holds nothing below here to read either.
+                    gpa.free(key);
+                    return;
+                }
                 c.read.putAssumeCapacity(key, {});
             }
             end = std.mem.findScalarPos(u8, path, if (end == 0) 0 else end + 1, '/') orelse return;
@@ -565,15 +571,21 @@ pub const Checker = struct {
         }
     }
 
-    fn readDirectory(c: *Checker, io: Io, dir: []const u8) FileError!void {
-        if (dir.len == 0) return c.stack.addDirectory(io, c.root.get(), "");
-        var opened = c.root.get().openDir(io, dir, .{ .follow_symlinks = false }) catch |err| switch (input.noFollow(io, c.root.get(), dir, false, err)) {
-            // A path the tree does not hold has no files above it to read.
-            error.FileNotFound, error.NotDir => return,
-            else => |e| return c.stack.unreadable(dir, e),
+    /// Reads the files of `dir`, whose parents are directories of the tree.
+    /// False where it is none itself.
+    fn readDirectory(c: *Checker, io: Io, dir: []const u8) FileError!bool {
+        if (dir.len == 0) {
+            try c.stack.addDirectory(io, c.root.get(), "");
+            return true;
+        }
+        const found = input.directory(io, c.root.get(), dir) catch |err| {
+            try c.stack.unreadable(dir, err);
+            return true;
         };
+        const opened = found orelse return false;
         defer opened.close(io);
         try c.stack.addDirectory(io, opened, dir);
+        return true;
     }
 };
 

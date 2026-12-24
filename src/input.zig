@@ -40,6 +40,25 @@ pub fn noFollow(io: Io, dir: Io.Dir, path: []const u8, follow: bool, err: anytyp
     return if (stat.kind == .sym_link) error.SymLinkLoop else err;
 }
 
+/// The directory at `path` under `dir`, its last component reached through no
+/// link, for the caller to close; null where the tree holds no directory
+/// there: nothing, a file, or a link, whatever it leads to.
+pub fn directory(io: Io, dir: Io.Dir, path: []const u8) (Io.Dir.OpenError || Io.Dir.StatError)!?Io.Dir {
+    const opened = dir.openDir(io, path, .{ .follow_symlinks = false }) catch |err| switch (noFollow(io, dir, path, false, err)) {
+        error.FileNotFound, error.NotDir, error.SymLinkLoop => return null,
+        else => |e| return e,
+    };
+    // Windows opens the link itself where the others refuse it.
+    if (builtin.target.os.tag == .windows) {
+        errdefer opened.close(io);
+        if ((try opened.stat(io)).kind == .sym_link) {
+            opened.close(io);
+            return null;
+        }
+    }
+    return opened;
+}
+
 /// The file at `path` under `dir`, at most `max` bytes, owned by the caller;
 /// null where there is none.
 pub fn file(io: Io, dir: Io.Dir, path: []const u8, gpa: std.mem.Allocator, max: aegis.units.Bytes(u64), links: Links) ReadError!?[]u8 {
