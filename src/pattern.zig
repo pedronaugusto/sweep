@@ -94,7 +94,7 @@ pub const Pattern = struct {
         const bounds: program_mod.Bounds = try parse.bounds(pattern, options);
         var storage: match_mod.Storage = undefined;
         // A folded class may need more ranges than are held in place.
-        const grows = options.case == .unicode and bounds.classes.raw() > 0;
+        const grows = options.case == .unicode and bounds.classes.compare(.fromRaw(0)) == .gt;
         const small = !grows and bounds.fits(.{ .nodes = .fromRaw(capacity(.nodes)), .classes = .fromRaw(capacity(.classes)), .ranges = .fromRaw(capacity(.ranges)), .frames = .fromRaw(capacity(.frames)) });
         var b: program_mod.Builder = .{
             .nodes = if (small) &storage.nodes else try gpa.alloc(program_mod.Node, bounds.nodes.raw()),
