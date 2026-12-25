@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Breaking
+
+- `Walk.sorted`, the field of a walk in lexical order that held its matches once all were read, is gone (`walk.Walk.sorted`): `Walk.collected` holds those read so far, sorted once `Walk.complete` is true.
+
 ### Changed
 
 - `Set.Builder.add`, `Set.Builder.build`, `Pattern.compile` and `Pattern.captureCache` ask for the memory a pattern needs: under `Case.unicode` each `[` took 13.6 KB, escaped or inside a bracket too, so a megabyte of them asked for 14 GB, and under `numeric_ranges` each `{` and `(` took 8 KB of nodes whether or not it opened an interval.
