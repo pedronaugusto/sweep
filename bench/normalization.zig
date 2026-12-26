@@ -7,7 +7,8 @@ const Context = struct {
     subject: []const u8,
     fn run(c: *Context, n: u64) error{}!void {
         var hits: usize = 0;
-        for (0..n) |_| {
+        var done: u64 = 0;
+        while (done < n) : (done += 1) {
             hits += @intFromBool(c.pattern.matches(c.subject));
             std.mem.doNotOptimizeAway(&c.pattern);
         }

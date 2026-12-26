@@ -1,22 +1,12 @@
 {
   "site": {"description": "Path globs and ignore rules for Zig: git-exact, linear time", "category": "system", "license": "MIT"},
   "policy": "family",
-  "sources": [
-    "src"
-  ],
-  "test_roots": [
-    "src/tests.zig"
-  ],
-  "test_support": [
-    "src/testing/**"
-  ],
   "test_dependencies": [
     "shakedown"
   ],
   "shipped": {
     "docs/design.md": "Published architecture and ownership contracts accompany the package and the README design link."
   },
-  "function_exceptions": {},
   "layout_exceptions": {},
   "docs": {
     "zig build docs -- usage": {
@@ -48,36 +38,5 @@
       ]
     }
   },
-  "extra_checks": [
-    [
-      "zig",
-      "build",
-      "check-consumer"
-    ],
-    [
-      "zig",
-      "build",
-      "check-freestanding"
-    ]
-  ],
-  "glint": {
-    "rules": [{"id": "P003", "level": "gate"}, 
-      {"id": "A001", "level": "gate"},
-      {
-        "id": "A004",
-        "level": "gate"
-      },
-      {
-        "id": "Z026",
-        "level": "gate"
-      }
-    ]
-  },
-  "glint_paths": [
-    "src",
-    "bench",
-    "examples",
-    "ci",
-    "build.zig"
-  ]
+  "checks": ["check-freestanding"]
 }

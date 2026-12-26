@@ -20,7 +20,8 @@ const Context = struct {
 
     fn run(c: *Context, n: u64) Error!void {
         var hits: usize = 0;
-        for (0..n) |_| switch (c.mode) {
+        var done: u64 = 0;
+        while (done < n) : (done += 1) switch (c.mode) {
             .one_shot => hits += @intFromBool(try sweep.match(pattern_text, subject, options)),
             .compile_pattern, .compile_numeric => {
                 const numeric = c.mode == .compile_numeric;

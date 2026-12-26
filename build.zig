@@ -84,6 +84,9 @@ pub fn dev(b: *std.Build, tools: type) void {
     tests.root_module.addImport("shakedown", shakedown.module("shakedown"));
     // The fixtures the tests read, outside src/ and the paths a project fetches.
     tests.root_module.addImport("testdata", b.createModule(.{ .root_source_file = p.path("testdata/root.zig") }));
+    // A project that depends on sweep by path, with no packages to
+    // fetch: the build a consumer gets.
+    tools.preflight.addConsumerCheck(b, p, .{ .package = "sweep", .program = p.path("ci/consumer.zig"), .modules = &.{"sweep"} });
     tools.preflight.addCi(b, p, .{
         .tests = test_step,
         // The nightly tier fuzzes the properties and runs the suite under
@@ -97,9 +100,6 @@ pub fn dev(b: *std.Build, tools: type) void {
             .optimize = optimize,
         },
     });
-    // A project that depends on sweep by path, with no packages to
-    // fetch: the build a consumer gets.
-    tools.preflight.addConsumerCheck(b, p, .{ .package = "sweep", .program = p.path("ci/consumer.zig"), .modules = &.{"sweep"} });
 }
 
 /// sweep again, in the mode a benchmark builds in: an imported module keeps
