@@ -11,18 +11,18 @@ matches composed scalars in patterns and names; defaults remain exact.
 
 ## Install
 
-Requires Zig 0.17.1. Fetch with `zig fetch --save
-git+https://github.com/pedronaugusto/sweep`, then obtain the `sweep` module through
-`b.dependency` and add it to your executable's imports. sweep depends at runtime
+Requires Zig 0.17.1. Fetch with
+`zig fetch --save "git+https://github.com/pedronaugusto/sweep#v0.5.0"`, then obtain the `sweep`
+module through `b.dependency` and add it to your executable's imports. sweep depends at runtime
 on [aegis](https://github.com/pedronaugusto/aegis), the std-only safety library, and
-[xenoglyph](https://github.com/pedronaugusto/xenoglyph), whose Unicode normalization
-and case folding data its own rules read. Its matching and capture APIs build for every target,
-wasm32-freestanding included. Optional filesystem expansion uses `std.Io`.
-There is one module, `sweep`, with three namespaces: `sweep.glob` (pure matching
-and Unicode transforms), `sweep.walk` (filesystem expansion) and `sweep.ignore`
-(ignore files stacked as git stacks them); the common names of the first two are
-also at the root. A program that only matches compiles neither of the others.
-See [the design](docs/design.md) for ownership, layers and matching bounds.
+[xenoglyph](https://github.com/pedronaugusto/xenoglyph), whose Unicode normalization and case
+folding data its own rules read. Its matching and capture APIs build for every target,
+wasm32-freestanding included. Optional filesystem expansion uses `std.Io`. There is one module,
+`sweep`, with three namespaces: `sweep.glob` (pure matching and Unicode transforms),
+`sweep.walk` (filesystem expansion) and `sweep.ignore` (ignore files stacked as git stacks
+them); the common names of the first two are also at the root. A program that only matches
+compiles neither of the others. See [the design](docs/design.md) for ownership, layers and
+matching bounds.
 
 The package a project fetches is sweep's build files, its Zig sources and its docs: 172 KB
 compressed, 0.6 MiB unpacked. Its test data (the UCD's NormalizationTest.txt and CaseFolding.txt,
