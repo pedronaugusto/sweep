@@ -97,7 +97,7 @@ pub fn main(init: std.process.Init) !void {
         } else return error.UnknownArgument;
     }
     var buf: [4096]u8 = undefined;
-    var out = std.Io.File.stdout().writer(init.io, &buf);
+    var out = std.Io.File.stdout().writerStreaming(init.io, &buf);
     for (std.enums.values(Mode)) |mode| {
         c.mode = mode;
         try shakedown.bench.run(Error, gpa, init.io, &out.interface, &c, &.{.{ .name = @tagName(mode), .unit = "operation", .run = Context.run }}, .{ .commit = "construction-query-boundaries" }, policy);

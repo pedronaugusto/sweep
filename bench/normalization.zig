@@ -17,7 +17,7 @@ const Context = struct {
 };
 pub fn main(init: std.process.Init) !void {
     var buf: [4096]u8 = undefined;
-    var out = std.Io.File.stdout().writer(init.io, &buf);
+    var out = std.Io.File.stdout().writerStreaming(init.io, &buf);
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     var options: sweep.Options = .{ .syntax = .glob };
     var smoke = false;
