@@ -239,6 +239,15 @@ const Watermark = struct {
     }
 };
 
+/// The directories opened. A call that a walk's end cancels opens none.
+fn opened(fault: *shakedown.FaultIo) u64 {
+    var number: u64 = 0;
+    for (fault.trace().records()) |record| {
+        if (record.event.call == .dirOpenDir and record.event.outcome == .ok) number += 1;
+    }
+    return number;
+}
+
 test "a walk left at any point ends its tasks and closes what they hold" {
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});
@@ -252,7 +261,7 @@ test "a walk left at any point ends its tasks and closes what they hold" {
         var walk = try Parallel.open(gpa, fault.io(), tmp.dir, .everything, optionsOf(way, .{ .ignore = &stack }));
         for (0..taken) |_| _ = try walk.next(fault.io());
         walk.deinit(fault.io());
-        try expect.equal(fault.count(.dirOpenDir), fault.count(.dirClose));
+        try expect.equal(opened(fault), fault.count(.dirClose));
         try expect.equal(true, stack.isEmpty());
     };
 }
