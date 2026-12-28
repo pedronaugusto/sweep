@@ -85,6 +85,7 @@ pub fn find(gpa: Allocator, io: Io, dir: Io.Dir, user: User, max: aegis.units.By
     if (user.system_config) |path| try reader.read(path, .fail);
     try readBelow(&reader, configHome(user), "/git/config");
     if (user.home) |home| try readBelow(&reader, .{ home, "" }, "/.gitconfig");
+    reader.own = true;
     try readOwn(&reader, top.items, git.common, "/config");
     if (reader.settings.worktree_config) try readOwn(&reader, top.items, git.own, "/config.worktree");
 

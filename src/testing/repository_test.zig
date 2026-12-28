@@ -150,6 +150,31 @@ test "a linked work tree reads the common directory's exclude and configuration"
     try expectMatch(&c, ".GIT", true, ".git");
 }
 
+test "a work tree's own configuration is read where the repository's says so, and no other file" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try initGit(io, tmp.dir, "r/.git");
+    const extension = "[extensions]\nworktreeConfig = true\n";
+    try write(io, tmp.dir, "home/.gitconfig", extension);
+    try write(io, tmp.dir, "r/.git/more", extension);
+    try write(io, tmp.dir, "r/.git/config.worktree", "[core]\nexcludesFile = mine\n");
+    try write(io, tmp.dir, "r/mine", "*.mine\n");
+    var buffer: [Io.Dir.max_path_bytes]u8 = undefined;
+    const base = buffer[0..try tmp.dir.realPath(io, &buffer)];
+    const home = try std.mem.concat(gpa, u8, &.{ base, "/home" });
+    defer gpa.free(home);
+    const top = try open(io, tmp.dir, "r");
+    defer top.close(io);
+    for ([_]struct { []const u8, bool }{ .{ "", false }, .{ "[include]\npath = more\n", false }, .{ extension, true } }) |case| {
+        errdefer std.debug.print("{s}\n", .{case[0]});
+        try write(io, tmp.dir, "r/.git/config", case[0]);
+        var stack = (try ignore.Stack.initRepository(gpa, io, top, .{ .home = home }, .{})).?;
+        defer stack.deinit();
+        try expect.equal(case[1], stack.match("x.mine", .file).excluded);
+    }
+}
+
 test "a .git that is no repository is passed over, and a file that names none is refused" {
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});

@@ -55,6 +55,9 @@ pub const Reader = struct {
     /// The most bytes a file may hold.
     max: aegis.units.Bytes(u64),
     home: ?[]const u8,
+    /// The file read is the repository's own, whose `extensions` hold: git asks
+    /// no other file for them, and none that one includes.
+    own: bool = false,
     settings: Settings = .{},
     files: usize = 0,
 
@@ -86,7 +89,9 @@ pub const Reader = struct {
                 r.settings.excludes_file = written;
             },
             .ignore_case => r.settings.ignore_case = try boolean(setting.value),
-            .worktree_config => r.settings.worktree_config = try boolean(setting.value),
+            .worktree_config => if (r.own and depth == 0) {
+                r.settings.worktree_config = try boolean(setting.value);
+            },
             .include => {
                 const named = try r.resolve(setting.value orelse return error.InvalidGitConfig);
                 defer r.gpa.free(named);
