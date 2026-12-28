@@ -4,6 +4,7 @@
 //! those it refuses, and leaves the open ones to its walk.
 const Judge = @This();
 const std = @import("std");
+const builtin = @import("builtin");
 const aegis = @import("aegis");
 const glob = @import("../glob.zig");
 const ignore = @import("../ignore.zig");
@@ -395,8 +396,8 @@ fn kindOf(j: *const Judge, io: Io, dir: Io.Dir, listed: options_mod.Sibling) Nex
     if (kind == .unknown) kind = (try statKind(io, dir, listed.name, false)) orelse return null;
     if (kind != .sym_link or !j.options.follow_symlinks) return .{ .kind = kind, .link = kind == .sym_link };
     // A link to a name no file can have, one too long most of all, leads nowhere. std's stat has no error of
-    // its own for that everywhere; what else is wrong is for it to say.
-    dir.access(io, listed.name, .{}) catch |err| switch (err) {
+    // its own for that but on Windows, where `access` has none; what else is wrong is for it to say.
+    if (builtin.target.os.tag != .windows) dir.access(io, listed.name, .{}) catch |err| switch (err) {
         error.NameTooLong, error.BadPathName => return null,
         error.Canceled => return error.Canceled,
         else => {},
@@ -406,9 +407,9 @@ fn kindOf(j: *const Judge, io: Io, dir: Io.Dir, listed: options_mod.Sibling) Nex
 
 fn statKind(io: Io, dir: Io.Dir, name: []const u8, follow: bool) NextError!?Io.File.Kind {
     const stat = dir.statFile(io, name, .{ .follow_symlinks = follow }) catch |err| switch (err) {
-        // A link that leads nowhere: to no name, through a
-        // name that is a file, or to itself.
-        error.FileNotFound, error.NotDir, error.SymLinkLoop => return null,
+        // A link that leads nowhere: to no name, through a name that is a
+        // file, to itself, or to a name no file can have.
+        error.FileNotFound, error.NotDir, error.SymLinkLoop, error.BadPathName => return null,
         else => return err,
     };
     return stat.kind;
