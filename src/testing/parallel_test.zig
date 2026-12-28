@@ -229,12 +229,12 @@ test "no more directories are open than the bound, the first and three a task" {
 /// The most directories open whenever a guide is asked.
 const Watermark = struct {
     fault: *shakedown.FaultIo,
-    most: std.atomic.Value(u64) = .init(0),
+    most: std.atomic.Value(u32) = .init(0),
 
     fn enter(w: *Watermark, _: Walk.Entry) bool {
         // Closed first: a directory closed between the two counts as open.
         const closed = w.fault.count(.dirClose);
-        _ = w.most.fetchMax(w.fault.count(.dirOpenDir) -| closed, .monotonic);
+        _ = w.most.fetchMax(@intCast(w.fault.count(.dirOpenDir) -| closed), .monotonic);
         return true;
     }
 };
