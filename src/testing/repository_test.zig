@@ -171,6 +171,31 @@ test "a .git that is no repository is passed over, and a file that names none is
     }
 }
 
+test "a .git that may not be looked into is passed over, and a HEAD that is a link is one" {
+    if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try sample(io, tmp.dir);
+    try initGit(io, tmp.dir, "r/a/.git");
+    const a = try open(io, tmp.dir, "r/a");
+    defer a.close(io);
+    {
+        // `.git` is there, and its `HEAD` may not be asked for.
+        const fault = try shakedown.FaultIo.init(gpa, io, .{ .plan = &.{.{ .at = .{ .nth = .{ .call = .dirStatFile, .n = 2 } }, .fault = .{ .fail = error.AccessDenied } }} });
+        defer fault.deinit();
+        var stack = (try ignore.Stack.initRepository(gpa, fault.io(), a, .{}, .{})).?;
+        defer stack.deinit();
+        try expect.equal(true, stack.match("a/x.top", .file).excluded);
+    }
+    // The branch it leads to has no commit.
+    try tmp.dir.deleteFile(io, "r/a/.git/HEAD");
+    try tmp.dir.symLink(io, "refs/heads/main", "r/a/.git/HEAD", .{});
+    var stack = (try ignore.Stack.initRepository(gpa, io, a, .{}, .{})).?;
+    defer stack.deinit();
+    try expect.equal(false, stack.match("x.top", .file).excluded);
+}
+
 test "the caller's word on the global file goes before the configuration's" {
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});

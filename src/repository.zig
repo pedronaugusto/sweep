@@ -120,8 +120,9 @@ const GitDirectory = struct {
 fn gitDirectory(gpa: Allocator, io: Io, dir: Io.Dir, top: []const u8) Error!?GitDirectory {
     const path = try from(gpa, top, ".git");
     defer gpa.free(path);
-    const kind = (try kindOf(io, dir, path)) orelse return null;
-    // Anything else named so is no repository, and git looks further up.
+    const kind = (try kindOf(io, dir, path, true)) orelse return null;
+    // Anything else named so is no repository, and git looks further up, as it
+    // does past one that may not be looked into.
     if (kind == .directory) return shared(gpa, io, dir, top, ".git");
     if (kind != .file) return null;
     const text = (try pointer(gpa, io, dir, path)) orelse return null;
@@ -134,6 +135,8 @@ fn gitDirectory(gpa: Allocator, io: Io, dir: Io.Dir, top: []const u8) Error!?Git
 /// `git` and its common directory, or null where it is no repository: `is_git_directory` asks
 /// for a `HEAD`, and for `objects` and `refs` in the common directory.
 fn shared(gpa: Allocator, io: Io, dir: Io.Dir, top: []const u8, git: []const u8) Error!?GitDirectory {
+    // The name alone: as a link it may lead to a branch with no commit yet.
+    if (try partOf(gpa, io, dir, top, git, "/HEAD", false) == null) return null;
     const own = try gpa.dupe(u8, git);
     errdefer gpa.free(own);
     const common = common: {
@@ -146,23 +149,27 @@ fn shared(gpa: Allocator, io: Io, dir: Io.Dir, top: []const u8, git: []const u8)
         break :common try from(gpa, below, named);
     };
     errdefer gpa.free(common);
-    for ([_]struct { []const u8, []const u8, ?Io.File.Kind }{ .{ git, "/HEAD", null }, .{ common, "/objects", .directory }, .{ common, "/refs", .directory } }) |part| {
-        const path = try std.mem.concat(gpa, u8, &.{ if (Io.Dir.path.isAbsolute(part[0])) "" else top, part[0], part[1] });
-        defer gpa.free(path);
-        const kind = try kindOf(io, dir, path);
-        if (kind == null or (part[2] != null and kind.? != part[2].?)) {
-            gpa.free(common);
-            gpa.free(own);
-            return null;
-        }
+    for ([_][]const u8{ "/objects", "/refs" }) |name| {
+        if (try partOf(gpa, io, dir, top, common, name, true) == .directory) continue;
+        gpa.free(common);
+        gpa.free(own);
+        return null;
     }
     return .{ .own = own, .common = common };
 }
 
-/// What is at `path`, a link followed, or null where nothing is.
-fn kindOf(io: Io, dir: Io.Dir, path: []const u8) Io.Dir.StatFileError!?Io.File.Kind {
-    const stat = dir.statFile(io, path, .{}) catch |err| switch (err) {
-        error.FileNotFound, error.NotDir => return null,
+/// What `name` is in `git`, a git directory from `top`; null where it is not there.
+fn partOf(gpa: Allocator, io: Io, dir: Io.Dir, top: []const u8, git: []const u8, name: []const u8, follow: bool) Error!?Io.File.Kind {
+    const path = try std.mem.concat(gpa, u8, &.{ if (Io.Dir.path.isAbsolute(git)) "" else top, git, name });
+    defer gpa.free(path);
+    return kindOf(io, dir, path, follow);
+}
+
+/// What is at `path`, or null where nothing is that may be looked at: git takes
+/// a failed look for that.
+fn kindOf(io: Io, dir: Io.Dir, path: []const u8, follow: bool) Io.Dir.StatFileError!?Io.File.Kind {
+    const stat = dir.statFile(io, path, .{ .follow_symlinks = follow }) catch |err| switch (err) {
+        error.FileNotFound, error.NotDir, error.AccessDenied, error.PermissionDenied => return null,
         else => return err,
     };
     return stat.kind;
