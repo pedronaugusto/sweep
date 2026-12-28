@@ -286,6 +286,13 @@ pub const Walk = struct {
             try w.extend(frame, item.name);
             var kind = item.kind;
             if (kind == .unknown or (kind == .sym_link and w.options.follow_symlinks)) {
+                // A link to a name no file can have, one too long most of all, leads nowhere. std's stat has no error of
+                // its own for that everywhere; what else is wrong is for it to say.
+                if (w.options.follow_symlinks) frame.dir.borrow().access(io, item.name, .{}) catch |err| switch (err) {
+                    error.NameTooLong, error.BadPathName => continue,
+                    error.Canceled => return error.Canceled,
+                    else => {},
+                };
                 const stat = frame.dir.borrow().statFile(io, item.name, .{ .follow_symlinks = w.options.follow_symlinks }) catch |err| switch (err) {
                     // A link that leads nowhere: to no name, through a
                     // name that is a file, or to itself.

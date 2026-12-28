@@ -54,6 +54,24 @@ test "complete Walk finds a composed pattern's directory by its stored spelling"
     }
 }
 
+test "a walk through links passes one that leads nowhere, to a name longer than any too" {
+    // Not every account may make a link on Windows.
+    if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tree(io, tmp.dir);
+    const past: [256]u8 = @splat('n');
+    for ([_][2][]const u8{ .{ "missing", "src/gone.c" }, .{ &past, "src/long.c" }, .{ "lib/" ++ &past, "src/under.c" }, .{ "a.c/x", "src/through.c" }, .{ "loop.c", "src/loop.c" }, .{ "a.c", "src/there.c" } }) |link| {
+        try tmp.dir.symLink(io, link[0], link[1], .{});
+    }
+    var p: sweep.Pattern = try .compile(gpa, "src/*.c", .{});
+    defer p.deinit();
+    var paths = try walking.expand(gpa, io, tmp.dir, .{ .pattern = &p }, .{ .order = .lexical, .follow_symlinks = true });
+    defer paths.deinit();
+    try pathsEqual(&paths, &.{ "src/a.c", "src/lib.c", "src/there.c" });
+}
+
 test "complete Walk takes `.` and `..` in a base for directories, not entries" {
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});

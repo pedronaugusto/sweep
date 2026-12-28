@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- A walk with `follow_symlinks` passes over a link whose target is a name longer than the file system's names may be, as over any that leads nowhere. It ended with an error.
+
 ## [0.5.0] - 2026-12-25
 
 ### Breaking
