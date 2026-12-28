@@ -137,6 +137,33 @@ test "a walk on tasks returns what the depth-first walk does, however little it 
     }
 }
 
+test "links in a circle are entered as often as the depth-first walk enters them" {
+    if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    for ([_][]const u8{ "a/in", "b/in" }) |path| try tmp.dir.createDirPath(io, path);
+    for ([_][2][]const u8{ .{ "../b", "a/other" }, .{ "../a", "b/other" }, .{ "../..", "a/in/top" }, .{ ".", "b/in/self" }, .{ "around", "around" } }) |link| {
+        try tmp.dir.symLink(io, link[0], link[1], .{ .is_directory = true });
+    }
+    for ([_]bool{ false, true }) |contents_first| {
+        const walk: Walk.Options = .{ .follow_symlinks = true, .contents_first = contents_first };
+        var want = try walking.expand(gpa, io, tmp.dir, .everything, walk);
+        defer want.deinit();
+        want.sort(false);
+        // One round and no more: `a/other` is `b`, whose own `other` is `a` again.
+        for (want.items()) |entry| try expect.equal(true, std.mem.count(u8, entry.path, "other") <= 2);
+        for (ways) |way| {
+            errdefer std.debug.print("{any}\n", .{way});
+            var got = try collect(io, tmp.dir, .everything, optionsOf(way, walk));
+            defer got.deinit();
+            try expectOrder(&got, contents_first);
+            got.sort(false);
+            try expectSame(&want, &got);
+        }
+    }
+}
+
 test "every entry of the tree comes once" {
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});
