@@ -51,6 +51,7 @@ not by module boundaries.
 | Glob facade | `glob.zig` exposes pure computation as the namespace `sweep.glob`. |
 | Walk's terms | `walk/options.zig` holds what a walk is asked and what it answers: matcher, options, guide, entry, failure. `walk/Listing.zig` reads one directory's names in the order asked. |
 | Walk's decisions | `walk/Judge.zig` decides about each name: what it is, whether it is returned, whether it is entered, and where a directory's walk stands. It reads patterns and sets through `glob.zig`, asks an ignore stack, tells a refused link by `input.zig` and decides paths with `.` or `..` by `relative.zig`. `walk/Paths.zig` owns collected results. |
+| Depth first | `walk/Descent.zig` owns the directories a depth-first walk stands in; `walk/Collected.zig` the entries of one in lexical order. |
 | Walk on tasks | `walk/Parallel.zig` owns the tasks, the directories waiting and the entries waiting. |
 | Walking | `walk.zig` owns the depth-first walk and `expand`, and is the namespace `sweep.walk`. |
 | Public facade | `sweep.zig` is the module root: it exposes `glob`, `walk` and `ignore` and reexports the common names of the first two at the root, without becoming their state owner. |
@@ -155,8 +156,9 @@ A directory waiting to be read is a node: its own name and a link to the node
 above. A task takes the newest node, opens it, reads it to the end, and hands over what it found: a
 batch of entries for the caller, and the directories found as new nodes. Both change hands in one
 step under one lock, the entries first. That is the order promised: a
-directory comes before anything below it (after it, with `contents_first`), names of one
-directory keep the order asked among themselves, and nothing else is ordered.
+directory comes before anything below it, or with `contents_first` after all of it, counted by
+what is unfinished below each node; names of one directory keep the order asked among
+themselves, but for a directory that waits for its contents; and nothing else is ordered.
 `Order.lexical` reads everything, then sorts, and equals the depth-first walk's.
 
 Bounds, each the caller's:
@@ -164,8 +166,9 @@ Bounds, each the caller's:
 - `max_open` directories stay open for the ones waiting below them. Past it, a
   directory is closed when read, and what waits below is opened name by name from
   the nearest one still open, no component through a link unless links are
-  followed. Beside those each task has at most two open.
-- `waiting_entries`: past it tasks stop reading until the caller takes some.
+  followed. Beside those each task has at most three open.
+- `waiting_entries`: past it tasks stop reading until the caller takes some. It
+  is looked at after each batch, so each task may put one more on top.
 - `waiting_directories`: past it a task reads what it finds itself, depth first,
   before it goes on, as a `Walk` does, with one open directory a level. A
   tree that wide and that deep costs handles instead of memory; no entry is

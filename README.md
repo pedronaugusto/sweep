@@ -245,6 +245,7 @@ offset and the reason.
 | `pattern.captures(cache, subject, out)` | Greedy byte ranges in lexical opening order; unselected items are null, empty captures have equal offsets; allocates nothing |
 | `Walk.open(gpa, io, dir, matcher, options)` | Starts a filesystem walk at a Pattern’s base (of one that folds case or composes, only its leading `.` and `..`), or at `dir` for a Set, pruning with `leadsTo`; a matcher borrows a Pattern or a Set and its dedicated cache |
 | `walk.next(io)`, `walk.deinit(io)` | Next borrowed path, or release owned directories and buffers |
+| `ParallelWalk.open(gpa, io, dir, matcher, options)` | The same walk with its directories read by several tasks; `next` and `deinit` as a `Walk`'s |
 | `expand(gpa, io, dir, matcher, options)` | Owned paths in a `Paths` result; release with `paths.deinit()` |
 | `Set.Builder.add(pattern, entry)` | Adds an entry and returns a `Set.Index`; `entry.dir_only` matches directories only |
 | `set.any`, `first`, `last`, `all` | Whether any entry matches; the lowest or highest matching index; every `Set.Index`, ascending |
@@ -287,7 +288,6 @@ that repeats steps through at most as many as the pattern writes dots.
 `Options.ignore` narrows a walk by ignore
 files stacked as git stacks them (`sweep.ignore`).
 
-
 An entry says what the file system calls it (`file_kind`), whether its name is a
 link, and its depth. A `guide` decides on the way: which directories are entered, and
 whether a path that could not be read ends the call or is passed over:
@@ -326,6 +326,24 @@ var walk = try sweep.Walk.open(gpa, io, dir, .everything, .{
 });
 ```
 
+`ParallelWalk` reads directories on several tasks of the caller's `std.Io` and hands
+the same entries to one:
+
+```zig
+var walk = try sweep.ParallelWalk.open(gpa, io, dir, .everything, .{
+    .walk = .{ .files_only = true },
+    .tasks = 4,
+});
+defer walk.deinit(io);
+while (try walk.next(io)) |entry| {
+    // A directory comes before what is below it; nothing else is ordered.
+}
+```
+
+The allocator is used from every task, and so are a guide and a function that orders
+siblings. The directories kept open and the bytes waiting are bounded by the options. `deinit`
+cancels the tasks and waits for them.
+
 ## Scope
 
 - Ignore files are read and stacked as git does (`sweep.ignore`: `Stack`,
@@ -362,7 +380,7 @@ the oracle for the original dialects and case rules. Integer intervals also
 agree with arithmetic, regular extglobs with a short expansion oracle, Unicode
 folding with the raw Unicode records, and new syntax and captures with independent
 generated vectors. Walking tests cover pruning, order, hidden entries, symlink
-cycles and Io failures. Compiled patterns are held to the
+cycles and Io failures, and hold the walk on tasks to the depth-first one under every bound. Compiled patterns are held to the
 one-shot matcher executor by executor, the direct reading of plain patterns to the
 NFA, `ancestor` and `leadsTo` to brute force, and sets to their entries matched one by one, `ancestors` included, also with a cache
 so small that queries finish on the NFA. The step bound is asserted on the shapes

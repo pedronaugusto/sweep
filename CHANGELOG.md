@@ -10,7 +10,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `Walk.Entry` (`walk.Walk.Entry`) has the fields `file_kind`, `link` and `depth`, none with a default: code that builds an entry gives them; code that reads one is unchanged.
 - `Walk.Options.order` (`walk.Walk.Options.order`) is a `Walk.Order` (`walk.Walk.Order`), a tagged union: `.filesystem` and `.lexical` are written as before, a `switch` over it has a third case, `.siblings`.
-- The fields of `Walk` (`walk.Walk`) and of its result `Paths` (`walk.Paths`) are private and most of them moved: `Walk.gpa`, `path`, `asked`, `root`, `matcher`, `reader` and `options` are in `Walk.judge`. `Paths.add` and `Paths.sort` are for the walk alone.
+- The fields of `Walk` (`walk.Walk`) and of its result `Paths` (`walk.Paths`) are private and most of them moved: `Walk.gpa`, `path`, `asked`, `root`, `matcher`, `reader` and `options` are in `Walk.judge`, `frames` and `pool` in `Walk.descent`, `complete` and `index` in `Walk.collected`. `Paths.add` and `Paths.sort` are for the walk alone.
 
 ### Added
 
@@ -22,6 +22,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Walk.Options.same_file_system`: no directory on another file system than the first is entered.
 - `Walk.Options.hidden_attribute`: with `hidden = false`, what Windows marks hidden is left out too.
 - `ignore.Stack.initRepository`: the stack git asks for a directory, with the rules of the repository it is in. It finds the work tree's top, and stacks `core.excludesFile` or its default, `info/exclude` and the ignore files above the directory, `core.ignoreCase` applied and `.git` excluded. What git takes from the environment is handed in as `ignore.User`; no program is started. A `Walk` or `Checker` of the directory asks it by the directory's own paths. Refusals are `ignore.RepositoryError`.
+- `ParallelWalk` (`walk.Parallel`): a walk whose directories are read by several tasks of the caller's `std.Io`, with the entries of a `Walk` of the same options. A directory comes before what is below it (after it with `contents_first`) and the names of one directory keep the order asked; `.lexical` gives the depth-first walk's order. `Parallel.Options` bounds the tasks, the directories kept open and the bytes waiting. `deinit` cancels the tasks. Where the `Io` can start none, the caller's own task walks.
 
 ### Changed
 

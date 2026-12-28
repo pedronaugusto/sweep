@@ -162,6 +162,8 @@ pub const Stack = struct {
         cache: Set.Cache,
         /// The set was built to be asked whole paths alone.
         walked: bool,
+        /// All but the cache is another stack's.
+        borrowed: bool = false,
         /// The level added before this one at the same base.
         before: ?usize,
         /// Where a `matchPath` pass stands; null when each prefix is asked
@@ -172,6 +174,10 @@ pub const Stack = struct {
 
         fn deinit(level: *Level, gpa: Allocator) void {
             level.cache.deinit();
+            if (level.borrowed) {
+                level.* = undefined;
+                return;
+            }
             level.set.deinit();
             gpa.free(level.origins);
             gpa.free(level.text);
@@ -356,11 +362,57 @@ pub const Stack = struct {
         return s.tree.len > 0 and s.matchPath(s.tree, .dir).excluded;
     }
 
+    /// Private: a stack another task asks and reads files with as this one, from
+    /// `gpa`. It holds no level.
+    pub fn sibling(s: *const Stack, gpa: Allocator) Stack {
+        var other: Stack = .init(gpa, s.options);
+        other.repository = s.repository;
+        return other;
+    }
+
+    /// Private: puts the levels of `from` on top of this stack's, with caches of their own: `from` may
+    /// be asked by nobody meanwhile, lent to any number of tasks, and must outlive them here. On an error nothing was added.
+    pub fn borrow(s: *Stack, from: *const Stack) Allocator.Error!void {
+        const levels = s.mark();
+        errdefer s.popTo(levels);
+        for (from.levels.items) |*level| {
+            try s.levels.ensureUnusedCapacity(s.gpa, 1);
+            if (level.base.len > 0) try s.bases.ensureUnusedCapacity(s.gpa, 1);
+            const cache: Set.Cache = try .init(s.gpa, &level.set, .{ .capacity = s.options.cache });
+            s.levels.appendAssumeCapacity(.{
+                .group = level.group,
+                .base = level.base,
+                .source = level.source,
+                .text = level.text,
+                .origins = level.origins,
+                .set = level.set,
+                .cache = cache,
+                .walked = level.walked,
+                .borrowed = true,
+                .before = s.link(level.base, s.levels.items.len),
+            });
+        }
+    }
+
+    /// Private: whether it holds no level.
+    pub fn isEmpty(s: *const Stack) bool {
+        return s.levels.items.len == 0;
+    }
+
+    /// Private: lists here what `from` skipped.
+    pub fn noteSkipped(s: *Stack, from: *const Stack) Allocator.Error!void {
+        for (from.skips.items) |entry| try s.noteOne(entry.source, entry.reason);
+    }
+
     fn unreadable(s: *Stack, source: []const u8, err: FileError) FileError!void {
         if (err == error.OutOfMemory or err == error.Canceled or s.options.unreadable == .fail) return err;
+        try s.noteOne(source, err);
+    }
+
+    fn noteOne(s: *Stack, source: []const u8, reason: FileError) Allocator.Error!void {
         const copy = try s.gpa.dupe(u8, source);
         errdefer s.gpa.free(copy);
-        try s.skips.append(s.gpa, .{ .source = copy, .reason = err });
+        try s.skips.append(s.gpa, .{ .source = copy, .reason = reason });
     }
 
     fn read(s: *Stack, io: Io, dir: Io.Dir, path: []const u8, links: Links) ReadError!?[]u8 {

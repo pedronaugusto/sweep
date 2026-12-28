@@ -23,6 +23,7 @@ pub const EscapeError = glob.EscapeError;
 pub const Composed = glob.Composed;
 pub const foldCase = glob.foldCase;
 pub const Walk = walk.Walk;
+pub const ParallelWalk = walk.Parallel;
 pub const Matcher = walk.Matcher;
 pub const Paths = walk.Paths;
 pub const expand = walk.expand;

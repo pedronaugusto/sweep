@@ -255,11 +255,17 @@ fn enter(j: *Judge, io: Io, dir: *aegis.own.Dir, above: ?*const Place, name: []c
     return .{ .dir = dir.move(), .place = place, .mark = mark };
 }
 
-/// Takes back `enter`: drops the ignore levels, then closes.
-fn leave(j: *Judge, io: Io, at: *Entered) void {
+/// Takes back an entering: drops the ignore levels, then closes.
+pub fn leave(j: *Judge, io: Io, at: *Entered) void {
     if (at.mark) |mark| j.rules.?.popTo(mark);
     at.dir.deinit(io);
     at.place.deinit(j.gpa);
+}
+
+/// Makes `path` the path of a directory another judge found.
+pub fn standAt(j: *Judge, path: []const u8) Allocator.Error!void {
+    j.path.clearRetainingCapacity();
+    try j.path.appendSlice(j.gpa, path);
 }
 
 /// Where `dir` stands, opened from `name` at `above`. Null, and `dir` closed,
