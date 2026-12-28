@@ -5,7 +5,6 @@ const shakedown = @import("shakedown");
 const walking = @import("../walk.zig");
 const ignore = @import("../ignore.zig");
 const system = @import("../system.zig");
-const Paths = @import("../walk/Paths.zig");
 const expect = shakedown.expect;
 const Io = std.Io;
 const Walk = walking.Walk;

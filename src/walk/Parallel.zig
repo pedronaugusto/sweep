@@ -198,13 +198,13 @@ const Shared = struct {
     gpa: Allocator,
     options: Options,
     group: Io.Group = .init,
-    state: aegis.sync.BlockingGuarded(State),
+    state: aegis.BlockingGuarded(State),
     /// A directory waits, or there will be none.
-    work: aegis.sync.Condition = .init(),
+    work: aegis.Condition = .init(),
     /// A batch waits, or something else `next` returns.
-    ready: aegis.sync.Condition = .init(),
+    ready: aegis.Condition = .init(),
     /// Batches were taken.
-    room: aegis.sync.Condition = .init(),
+    room: aegis.Condition = .init(),
     tasks: []Task,
     /// How many of `tasks` were made.
     made: usize = 0,
@@ -214,7 +214,7 @@ const Shared = struct {
     /// Where that stack stood before the walk.
     mark: ?ignore.Mark,
 
-    const Guard = aegis.sync.BlockingGuarded(State).Guard;
+    const Guard = aegis.BlockingGuarded(State).Guard;
 };
 
 /// Whether `bytes`, if any, are as many as `limit`.
@@ -222,7 +222,7 @@ fn reaches(bytes: usize, limit: aegis.units.Bytes(usize)) bool {
     return bytes > 0 and aegis.units.Bytes(usize).fromRaw(bytes).compare(limit) != .lt;
 }
 
-fn wait(guard: *Shared.Guard, condition: *aegis.sync.Condition, io: Io) Io.Cancelable!void {
+fn wait(guard: *Shared.Guard, condition: *aegis.Condition, io: Io) Io.Cancelable!void {
     guard.wait(condition, io, .none) catch |err| switch (err) {
         error.Canceled => return error.Canceled,
         // unreachable: no timeout was given, and a condition has room for more waiters than `Options.tasks` can count
