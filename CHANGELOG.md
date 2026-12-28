@@ -10,7 +10,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `Walk.Entry` (`walk.Walk.Entry`) has the fields `file_kind`, `link` and `depth`, none with a default: code that builds an entry gives them; code that reads one is unchanged.
 - `Walk.Options.order` (`walk.Walk.Options.order`) is a `Walk.Order` (`walk.Walk.Order`), a tagged union: `.filesystem` and `.lexical` are written as before, a `switch` over it has a third case, `.siblings`.
-- The fields of `Walk` (`walk.Walk`) and of its result `Paths` (`walk.Paths`) are private and most of them moved: `Walk.gpa`, `path`, `asked`, `root`, `matcher`, `reader` and `options` are in `Walk.judge`, `frames` and `pool` in `Walk.descent`, `complete` and `index` in `Walk.collected`. `Paths.add` and `Paths.sort` are for the walk alone.
+- The fields of `Walk` (`walk.Walk`) and of its result `Paths` (`walk.Paths`) are private, and most of them moved. In `Walk.judge` are `Walk.gpa` (`walk.Walk.gpa`), `Walk.path` (`walk.Walk.path`), `Walk.asked` (`walk.Walk.asked`), `Walk.root` (`walk.Walk.root`), `Walk.matcher` (`walk.Walk.matcher`), `Walk.reader` (`walk.Walk.reader`), `Walk.options` (`walk.Walk.options`); in `Walk.descent` are `Walk.frames` (`walk.Walk.frames`), `Walk.pool` (`walk.Walk.pool`); in `Walk.collected` (`walk.Walk.collected`), which has a type of its own, are `Walk.complete` (`walk.Walk.complete`), `Walk.index` (`walk.Walk.index`). `Paths.add` and `Paths.sort` are for the walk alone. A program that opens a walk and calls it changes nothing.
 
 ### Added
 
