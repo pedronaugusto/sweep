@@ -44,9 +44,15 @@ not by module boundaries.
 | Sets | `set.zig` owns entry order, immutable partitions and query aggregation. |
 | Line grammar | `gitignore.zig` parses a borrowed line. |
 | Input | `input.zig` is the one reader of the caller's files: an ignore file held to a stated limit, opened through a link or refusing one. |
+| System | `system.zig` asks what `std.Io` has no call for: the file system a directory is on, and Windows' hidden attribute. |
+| git's configuration | `gitconfig.zig` reads the three settings of a git configuration file that say which ignore rules hold. |
+| Repositories | `repository.zig` finds the repository a directory is in, its common directory, and what its configuration says of ignore files. |
 | Ignore stacks | `ignore.zig` stacks files as git's `dir.c` does: one `Set` and cache per level, ranked by group (files, directories, command line) and then by the order added, an excluded parent deciding. It reads its files through `input.zig`, an in-tree file with no follow. |
 | Glob facade | `glob.zig` exposes pure computation as the namespace `sweep.glob`. |
-| Walking | `walk.zig` owns traversal state above Pattern/Set pruning, and is the namespace `sweep.walk`. It reads patterns and sets through `glob.zig`, asks an ignore stack, tells a refused link by `input.zig` and decides paths with `.` or `..` by `relative.zig`. |
+| Walk's terms | `walk/options.zig` holds what a walk is asked and what it answers: matcher, options, guide, entry, failure. `walk/Listing.zig` reads one directory's names in the order asked. |
+| Walk's decisions | `walk/Judge.zig` decides about each name: what it is, whether it is returned, whether it is entered, and where a directory's walk stands. It reads patterns and sets through `glob.zig`, asks an ignore stack, tells a refused link by `input.zig` and decides paths with `.` or `..` by `relative.zig`. `walk/Paths.zig` owns collected results. |
+| Walk on tasks | `walk/Parallel.zig` owns the tasks, the directories waiting and the entries waiting. |
+| Walking | `walk.zig` owns the depth-first walk and `expand`, and is the namespace `sweep.walk`. |
 | Public facade | `sweep.zig` is the module root: it exposes `glob`, `walk` and `ignore` and reexports the common names of the first two at the root, without becoming their state owner. |
 
 `Pattern` owns its compiled program and copied source. Its ordinary queries use
@@ -89,6 +95,92 @@ is below it and for nothing reached through its `..`. A `..` that leaves the
 walk's root, or a directory that was reached by a link, stays in that path,
 since its name is not known; a level of group `directory` is asked about no
 path that starts with a `..` below its base.
+
+## Where a walk goes, and what it says
+
+One struct decides for every walk, `walk/Judge.zig`: it takes a name a
+directory lists and answers whether it is returned and whether it is entered.
+The depth-first walk and the one on tasks differ only in who reads which
+directory when, so they return the same entries by construction.
+
+**The entry says what was already read.** `Entry.kind` is what patterns and
+ignore rules ask, a directory or not; `Entry.file_kind` is the file system's own
+answer (a link, a socket, a device), which the listing gives for nothing.
+`Entry.link` says that the name is a link, which `file_kind` cannot once the
+link is followed. `Entry.depth` counts the names in the path, so 1 is a name in
+the directory given; `Options.depth` bounds it at both ends. A directory at the
+greatest depth is not opened.
+
+**The caller decides through one guide.** `Options.guide` is a pointer and a
+table of two functions, either of which may be absent. `enter` is asked about
+each directory before it is opened, whether or not the directory matches; a loop
+over entries could not prune one that does not. `failed` is told the path, the
+error and what was being done, and answers whether the walk ends the call with
+the error or goes on. It serves `next`, `expand` and the walk on tasks alike,
+where a `skip` call between two `next` calls would serve only the first. With no
+guide everything is entered and every failure is returned, as before.
+`OutOfMemory` and `Canceled` are about no path: they are always returned.
+
+After a failure the walk goes on past it. A directory that could not be read to
+its end is left with what was read of it, and one that could not be opened is
+still an entry, returned after its failure. Asking again used to read the same
+failing directory without end, and lost the entry.
+
+**Order.** `Order.siblings` sorts one directory at a time by the caller's
+function, `Order.by_name` by name. It holds the names of the directories the
+walk stands in and nothing else, where `lexical` holds every match. It is a member
+of the order, not an option beside it, because a walk has one order.
+`contents_first` returns a directory after everything below it, its handle
+closed, so the caller may remove it. In lexical order a directory then sorts as
+the end of what is below it.
+
+**One file system.** `same_file_system` compares each directory opened with the
+one the walk was given. A mount point is returned and not entered, as `find
+-xdev` does. The number comes from the open handle (`system.zig`), so nothing can
+be mounted between the question and the walk. std's `Stat` has no such number.
+
+**Windows' hidden attribute** is an option of its own, `hidden_attribute`,
+because std's listing drops it: each entry that would be returned or entered costs
+a query, and `hidden = false` alone keeps meaning a leading dot everywhere.
+
+## A walk on several tasks
+
+`walk.Parallel` is a walk whose directories are read by tasks of the caller's
+`std.Io`, started with `Group.concurrent`. The caller takes entries from it one at a time with
+`next`, as from a `Walk`, so its code runs on one task; only a guide is called
+from several. aegis supplies the guarded state and the conditions; it has no group
+of tasks, and std's `Io.Group` is one: nothing is added to it.
+
+A directory waiting to be read is a node: its own name and a link to the node
+above. A task takes the newest node, opens it, reads it to the end, and hands over what it found: a
+batch of entries for the caller, and the directories found as new nodes. Both change hands in one
+step under one lock, the entries first. That is the order promised: a
+directory comes before anything below it (after it, with `contents_first`), names of one
+directory keep the order asked among themselves, and nothing else is ordered.
+`Order.lexical` reads everything, then sorts, and equals the depth-first walk's.
+
+Bounds, each the caller's:
+
+- `max_open` directories stay open for the ones waiting below them. Past it, a
+  directory is closed when read, and what waits below is opened name by name from
+  the nearest one still open, no component through a link unless links are
+  followed. Beside those each task has at most two open.
+- `waiting_entries`: past it tasks stop reading until the caller takes some.
+- `waiting_directories`: past it a task reads what it finds itself, depth first,
+  before it goes on, as a `Walk` does, with one open directory a level. A
+  tree that wide and that deep costs handles instead of memory; no entry is
+  lost, and no walk fails for being large.
+
+A stack of ignore files is asked by one task at a time. So each task has a stack of its own whose levels
+borrow the compiled sets, which are immutable, and hold a cache each. A node owns
+the levels of its own directory's files, read once by whoever opens it. A task that takes a node
+drops the levels of the directories it left and borrows those it came to: for a
+sibling, one level.
+
+`deinit` cancels the group and waits for it, then frees what was waiting. Where
+the `Io` can start no task (`ConcurrencyUnavailable`), `next` reads the directories itself.
+Memory running out is reported once by `next` and costs the directory being read,
+as the error of a depth-first walk does; the others go on.
 
 ## Ignore stacks
 
@@ -136,8 +228,43 @@ the directory did, asks again.
   part of the pattern.
 - A line sweep refuses as `InvalidPattern` is left out of its level: git's
   wildmatch aborts on it, so it never matches there either.
-- No repository discovery and no directories above the root: a caller that
-  wants them adds their files first, as levels.
+- A plain stack knows no repository: a caller adds the files above its root as
+  levels, or makes the stack with `initRepository`.
+
+### A repository's rules
+
+`Stack.initRepository` makes the stack git uses for a directory. The order is
+gitignore(5)'s, lowest first, and `dir.c`'s `setup_standard_excludes`:
+`core.excludesFile`, `$GIT_DIR/info/exclude`, then the `.gitignore` of every
+directory from the top of the work tree down. A command line's patterns, added by the
+caller, win over all.
+
+- The repository is the nearest directory at or above the one given that holds a
+  valid `.git`: a directory, or a file that names one (`gitdir:`), as in a linked
+  work tree or a submodule. `info/exclude` and the configuration come from the
+  common directory (`commondir`), as gitrepository-layout(5) has it.
+- Levels are relative to the top, so the stack holds `tree`, the place of the
+  directory given below it. A `Walk` or `Checker` of that directory puts it before
+  every path it asks about. A `..` at the walk's root has a name then, and
+  leads to a directory whose rules are known.
+- Files inside an excluded directory are not read. A walk that starts in one
+  returns nothing: git lists nothing there.
+- `.git` itself, at any depth, is excluded with no line to name: `dir.c` passes
+  over it before it asks any rule.
+- Which global file: git's configuration says (`core.excludesFile`), else
+  `$XDG_CONFIG_HOME/git/ignore`, else `$HOME/.config/git/ignore`.
+  Read are, in git-config(1)'s order, the system file the caller names, `git/config` of the
+  configuration home, `~/.gitconfig`, the repository's `config` and, where
+  `extensions.worktreeConfig` is set, `config.worktree`; `include.path` is followed. From them come
+  `core.excludesFile`, `core.ignoreCase` and that extension, nothing else.
+- The caller hands in the home directory, the configuration home and the system
+  file: a library reads no environment, and git's system file is where its build put
+  it. No program is started. `includeIf` is not followed, since its conditions ask
+  about branches and remotes, nor are `GIT_CONFIG_*` variables: a caller who has git's own answer hands in
+  `excludes_file`.
+- The search goes up to the root, across mounts; git stops at one unless
+  `GIT_DISCOVERY_ACROSS_FILESYSTEM` is set. A repository inside the tree is walked as any
+  directory, by the outer rules.
 
 Tests transcribe git 2.56.0's t0008 and t3001 matching cases, `check-ignore -v`
 origins included; a fuzz target holds a stack to git's walk over its lists and
