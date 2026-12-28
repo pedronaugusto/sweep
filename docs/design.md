@@ -254,7 +254,8 @@ caller, win over all.
   returns nothing: git lists nothing there.
 - `.git` itself, at any depth, is excluded with no line to name: `dir.c` passes
   over it before it asks any rule.
-- Which global file: git's configuration says (`core.excludesFile`), else
+- Which global file: git's configuration says (`core.excludesFile`; a path after
+  `:(optional)` only where something is there), else
   `$XDG_CONFIG_HOME/git/ignore`, else `$HOME/.config/git/ignore`.
   Read are, in git-config(1)'s order, the system file the caller names, `git/config` of the
   configuration home, `~/.gitconfig`, the repository's `config` and, where

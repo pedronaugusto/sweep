@@ -240,6 +240,31 @@ test "the caller's word on the global file goes before the configuration's" {
     try expect.equal(false, none.match("x.mine", .file).excluded);
 }
 
+test "a global file named as optional goes for unset where it is absent" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try sample(io, tmp.dir);
+    var buffer: [Io.Dir.max_path_bytes]u8 = undefined;
+    const base = buffer[0..try tmp.dir.realPath(io, &buffer)];
+    const home = try std.mem.concat(gpa, u8, &.{ base, "/home" });
+    defer gpa.free(home);
+    try write(io, tmp.dir, "r/.git/config", "[core]\nexcludesFile = other\nexcludesFile = :(optional)mine\n");
+    try write(io, tmp.dir, "r/other", "*.other\n");
+    // From below the top, which the path is relative to.
+    const dir = try open(io, tmp.dir, "r/a");
+    defer dir.close(io);
+    for ([_]bool{ false, true }) |there| {
+        if (there) try write(io, tmp.dir, "r/mine", "*.mine\n");
+        var stack = (try ignore.Stack.initRepository(gpa, io, dir, .{ .home = home }, .{})).?;
+        defer stack.deinit();
+        try expect.equal(there, stack.match("x.mine", .file).excluded);
+        // The default in its place, and not what was named before it.
+        try expect.equal(!there, stack.match("x.global", .file).excluded);
+        try expect.equal(false, stack.match("x.other", .file).excluded);
+    }
+}
+
 test "a configuration's files are read in git's order, the later winning" {
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});

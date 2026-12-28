@@ -23,6 +23,10 @@ const max_depth = 10;
 /// ten levels that each name the next many times are read without end.
 const max_files = 256;
 
+/// Before a path that goes for unset where nothing is at it (git-config(1),
+/// "pathname").
+const optional_prefix = ":(optional)";
+
 /// What the files said so far; a later file's word replaces an earlier one's.
 pub const Settings = struct {
     /// `core.excludesFile` as it is written. Empty where it was set to nothing. Owned.
@@ -102,9 +106,16 @@ pub const Reader = struct {
         };
     }
 
-    /// `Settings.excludes_file` with its `~/` resolved, or null where no file set it. Owned by the caller.
+    /// `Settings.excludes_file` with its `~/` resolved, or null where no file set it. Owned by the caller,
+    /// who takes it for unset where it `isOptional` and nothing is there.
     pub fn excludesFile(r: *const Reader) Error!?[]u8 {
-        return try r.resolve(r.settings.excludes_file orelse return null);
+        const written = r.settings.excludes_file orelse return null;
+        return try r.resolve(std.mem.cutPrefix(u8, written, optional_prefix) orelse written);
+    }
+
+    /// Whether `core.excludesFile` is written to hold only where its file is there.
+    pub fn isOptional(r: *const Reader) bool {
+        return std.mem.startsWith(u8, r.settings.excludes_file orelse return false, optional_prefix);
     }
 
     /// A path as git's `interpolate_path` reads it, owned.

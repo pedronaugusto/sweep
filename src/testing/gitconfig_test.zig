@@ -44,6 +44,7 @@ test "a value's spaces, quotes, escapes, comments and continued lines" {
         // The last one said holds.
         .{ "[core]\nexcludesfile = /a\n[core]\nexcludesfile = /b\n", "/b" },
         .{ "[core]\nexcludesfile = ~/ignore\n", "/home/me/ignore" },
+        .{ "[core]\nexcludesfile = :(optional)~/ignore\n", "/home/me/ignore" },
         // Another section, a subsection and another name say nothing of it.
         .{ "[user]\nexcludesfile = /a\n[core \"x \\\"]\"]\nexcludesfile = /b\n[core]\nexcludes = /c\n; excludesfile = /d\n", null },
         .{ "[core.x]\nexcludesfile = /b\n", null },

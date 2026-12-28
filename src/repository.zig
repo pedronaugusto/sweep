@@ -89,7 +89,7 @@ pub fn find(gpa: Allocator, io: Io, dir: Io.Dir, user: User, max: aegis.units.By
     try readOwn(&reader, top.items, git.common, "/config");
     if (reader.settings.worktree_config) try readOwn(&reader, top.items, git.own, "/config.worktree");
 
-    const excludes_file = try excludesFile(&reader, user);
+    const excludes_file = try excludesFile(&reader, top.items, user);
     errdefer if (excludes_file) |path| gpa.free(path);
     const exclude = try std.mem.concat(gpa, u8, &.{ git.common, "/info/exclude" });
     errdefer gpa.free(exclude);
@@ -209,14 +209,27 @@ fn readOwn(reader: *gitconfig.Reader, top: []const u8, git: []const u8, name: []
     try reader.read(path, .fail);
 }
 
+/// What the configuration says of the global ignore file, or null where it says nothing. Owned.
+fn configured(reader: *const gitconfig.Reader, top: []const u8) Error!?[]u8 {
+    const gpa = reader.gpa;
+    const path = (try reader.excludesFile()) orelse return null;
+    if (!reader.isOptional()) return path;
+    errdefer gpa.free(path);
+    const there = try from(gpa, top, path);
+    defer gpa.free(there);
+    if (try kindOf(reader.io, reader.dir.get(), there, true) != null) return path;
+    gpa.free(path);
+    return null;
+}
+
 /// The global ignore file: the caller's word, the configuration's, or the default of
 /// gitignore(5). Null where there is none. Owned.
-fn excludesFile(reader: *const gitconfig.Reader, user: User) gitconfig.Error!?[]u8 {
+fn excludesFile(reader: *const gitconfig.Reader, top: []const u8, user: User) Error!?[]u8 {
     const gpa = reader.gpa;
     const path = if (user.excludes_file) |given|
         try gpa.dupe(u8, given)
-    else if (try reader.excludesFile()) |configured|
-        configured
+    else if (try configured(reader, top)) |named|
+        named
     else if (configHome(user)) |home|
         try std.mem.concat(gpa, u8, &.{ home[0], home[1], "/git/ignore" })
     else
