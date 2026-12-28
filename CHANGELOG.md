@@ -21,9 +21,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Walk.Options.contents_first`: a directory is returned after everything below it, its handle closed.
 - `Walk.Options.same_file_system`: no directory on another file system than the first is entered.
 - `Walk.Options.hidden_attribute`: with `hidden = false`, what Windows marks hidden is left out too.
+- `ignore.Stack.initRepository`: the stack git asks for a directory, with the rules of the repository it is in. It finds the work tree's top, and stacks `core.excludesFile` or its default, `info/exclude` and the ignore files above the directory, `core.ignoreCase` applied and `.git` excluded. What git takes from the environment is handed in as `ignore.User`; no program is started. A `Walk` or `Checker` of the directory asks it by the directory's own paths. Refusals are `ignore.RepositoryError`.
 
 ### Changed
 
+- `ignore.Match` with `excluded` true and no `by` is a path at or below a `.git`, from a stack of `initRepository` alone.
 - A directory that matches and cannot be opened is returned by the call after the one that fails, where it was lost.
 - A directory that cannot be read to its end is left after the error, where every further call returned the same error. In a sorted order the names read before it are still walked.
 

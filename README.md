@@ -250,6 +250,7 @@ offset and the reason.
 | `set.any`, `first`, `last`, `all` | Whether any entry matches; the lowest or highest matching index; every `Set.Index`, ascending |
 | `set.ancestors(cache, path, kind)` | One pass over every prefix of a path: the last entry matching each, and whether anything below can |
 | `set.leadsTo(cache, dir)` | Whether anything below `dir` could match |
+| `ignore.Stack.initRepository(gpa, io, dir, user, options)` | The rules of the repository `dir` is in, for a walk's `ignore` or a `Checker`; null where it is in none |
 | `gitignore.parseLine(line)` | One ignore-file line: its pattern, `Set.Entry` and whether it is negated |
 | `gitignore.parsePattern(text)` | One pattern as given, without a file's comments and trimming (git's `parse_path_pattern`, as `git clean -e` adds one) |
 | `isSpecial`, `literalPrefix`, `escape` | Which bytes are special; the plain leading run; a literal written as a pattern |
@@ -310,14 +311,27 @@ var walk = try sweep.Walk.open(gpa, io, dir, .everything, .{
 });
 ```
 
-Without one every directory is entered and each failure is returned by the call it
+Without a guide every directory is entered and each failure is returned by the call it
 happened in; the next call goes on past it.
 
+`ignore.Stack.initRepository` finds the git repository a directory is in and stacks its
+rules as git does: `core.excludesFile`, `info/exclude`, then the `.gitignore` files from the top of
+the work tree down. sweep reads no environment, so the home directory is handed in:
+
+```zig
+var rules = try sweep.ignore.Stack.initRepository(gpa, io, dir, .{ .home = home }, .{});
+defer if (rules) |*stack| stack.deinit();
+var walk = try sweep.Walk.open(gpa, io, dir, .everything, .{
+    .ignore = if (rules) |*stack| stack else null,
+});
+```
+
 ## Scope
+
 - Ignore files are read and stacked as git does (`sweep.ignore`: `Stack`,
-  `Checker`, `Walk.Options.ignore`); attribute files are not read. Finding a
-  repository, and the files above a walk's root, are the caller's: add them as
-  levels.
+  `Checker`, `Walk.Options.ignore`); attribute files are not read. Of git's
+  configuration only what decides about ignore files is read; `includeIf`, `core.worktree` and the
+  `GIT_` variables are not followed.
 - Canonical NFC is optional; no compatibility normalization or full case-fold
   expansion.
 - Native Windows matching accepts `.alternate_separator = '\\'` with

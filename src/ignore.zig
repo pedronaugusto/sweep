@@ -12,6 +12,7 @@ const input = @import("input.zig");
 const set_mod = @import("set.zig");
 const syntax = @import("syntax.zig");
 const gitignore = @import("gitignore.zig");
+const repository = @import("repository.zig");
 const Pattern = @import("pattern.zig").Pattern;
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -46,7 +47,8 @@ pub const Origin = struct {
 /// Whether a path is excluded, and which line said so.
 pub const Match = struct {
     /// `false` with an origin: a negation re-included the path. `false`
-    /// with none: no line matched.
+    /// with none: no line matched. `true` with none: the path is or is below
+    /// a `.git`, in a stack of `Stack.initRepository`.
     excluded: bool,
     by: ?Origin,
 };
@@ -75,6 +77,13 @@ pub const AddError = Allocator.Error || error{
 
 /// Adding a file's level failed.
 pub const FileError = ReadError || AddError;
+
+/// What git would take from the user's environment and a caller of
+/// `Stack.initRepository` hands in.
+pub const User = repository.User;
+
+/// Finding a repository and its ignore files failed.
+pub const RepositoryError = repository.Error || Io.Dir.OpenError || FileError;
 
 /// A file read as absent under `Unreadable.skip`, and why.
 pub const Skipped = struct {
@@ -132,6 +141,9 @@ pub const Stack = struct {
     /// Private: where the directory a walk or a `Checker` is given lies below
     /// the one the stack's paths are relative to; empty where they are one. Owned.
     tree: []u8 = &.{},
+    /// Private: whether the paths are a repository's, whose `.git` is no part
+    /// of the work tree.
+    repository: bool = false,
     /// Private: files read as absent under `Unreadable.skip`.
     skips: std.ArrayList(Skipped) = .empty,
 
@@ -187,6 +199,57 @@ pub const Stack = struct {
     /// An empty stack, which excludes nothing.
     pub fn init(gpa: Allocator, options: Options) Stack {
         return .{ .gpa = gpa, .options = options };
+    }
+
+    /// The stack git asks for a directory: the rules of the repository `dir`
+    /// is in, for a `Walk.Options.ignore` or a `Checker` over `dir`. Null where
+    /// it is in none.
+    ///
+    /// The levels are gitignore(5)'s, lowest first: the file `core.excludesFile`
+    /// names, else `git/ignore` of the user's configuration home; the
+    /// repository's `info/exclude`; the ignore files of each directory from the
+    /// top of the work tree down to the one above `dir`, whose own the walk reads. As in git, `.git` is excluded, `core.ignoreCase`
+    /// folds case (`Options.case` holds where it is not set), and nothing is read
+    /// inside an excluded directory. Every path the stack is asked about itself,
+    /// `Origin.source` and `Place.base` are relative to the top of the work tree.
+    ///
+    /// `core.excludesFile` is what the configuration files say, read in
+    /// git-config(1)'s order: `User.system_config`, the user's two, the
+    /// repository's `config` and its `config.worktree` where
+    /// `extensions.worktreeConfig` is set, with the files `include.path` names.
+    /// Not followed are `includeIf`, `core.worktree`, and the `GIT_` variables.
+    /// Each file read may hold `Options.max_file` bytes. A caller adds a command
+    /// line's patterns after it.
+    ///
+    /// Needs `Io.Dir.realPath` for `dir`, to know its name in the tree
+    /// (`error.OperationUnsupported` where the system cannot tell).
+    pub fn initRepository(gpa: Allocator, io: Io, dir: Io.Dir, user: User, options: Options) RepositoryError!?Stack {
+        var found = (try repository.find(gpa, io, dir, user, options.max_file)) orelse return null;
+        defer found.deinit();
+        var s: Stack = .init(gpa, options);
+        errdefer s.deinit();
+        if (found.ignore_case) s.options.case = .ascii_git;
+        s.repository = true;
+        s.tree = try gpa.dupe(u8, found.tree);
+        for ([_]?[]const u8{ found.excludes_file, found.exclude }) |named| {
+            const source = named orelse continue;
+            const path = try found.at(source);
+            defer gpa.free(path);
+            try s.addFile(io, dir, path, .{ .group = .file, .source = source }, .follow);
+        }
+        // The top is as many `../` away as `tree` has names; each name below
+        // it is one less.
+        var up = found.top;
+        var base: usize = 0;
+        while (up.len > 0) {
+            if (base > 0 and s.matchPath(s.tree[0..base], .dir).excluded) break;
+            const above = try dir.openDir(io, up, .{});
+            defer above.close(io);
+            try s.addDirectory(io, above, s.tree[0..base]);
+            up = up["../".len..];
+            base = std.mem.findScalarPos(u8, s.tree, if (base == 0) 0 else base + 1, '/') orelse s.tree.len;
+        }
+        return s;
     }
 
     /// Frees every level.
@@ -420,11 +483,20 @@ pub const Stack = struct {
         return before;
     }
 
+    /// Whether the last name of `path` is the repository's own, which `dir.c`
+    /// passes over before it asks any rule.
+    fn isGit(s: *const Stack, path: []const u8) bool {
+        if (!s.repository) return false;
+        const name = if (std.mem.findScalarLast(u8, path, '/')) |slash| path[slash + 1 ..] else path;
+        return if (s.options.case == .sensitive) std.mem.eql(u8, name, ".git") else std.ascii.eqlIgnoreCase(name, ".git");
+    }
+
     /// Whether `path` is excluded, by the path alone: its parents are a
     /// walk's to have decided. `path` is `/`-separated and relative to the
     /// stack's root. Nothing in it is resolved: a level of group `directory`
     /// says nothing about a path that starts with a `..` below its base.
     pub fn match(s: *Stack, path: []const u8, kind: Kind) Match {
+        if (s.isGit(path)) return .{ .excluded = true, .by = null };
         var best: ?Found = null;
         for (s.levels.items, 0..) |*level, i| {
             const relative = below(level.base, path) orelse continue;
@@ -445,6 +517,7 @@ pub const Stack = struct {
         while (true) {
             const slash = std.mem.findScalarPos(u8, path, at, '/');
             const end = slash orelse path.len;
+            if (s.isGit(path[at..end])) return .{ .excluded = true, .by = null };
             var best: ?Found = null;
             var following = asked;
             while (following) |i| {
@@ -629,5 +702,7 @@ pub const Checker = struct {
 };
 
 test {
+    _ = @import("gitconfig.zig");
     _ = @import("testing/ignore_test.zig");
+    _ = @import("testing/repository_test.zig");
 }
