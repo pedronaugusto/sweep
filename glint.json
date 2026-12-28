@@ -11,6 +11,13 @@
         "A009"
       ],
       "reason": "sweep's input seam: the ignore files read from the caller's tree (git's .gitignore, info/exclude, core.excludesFile), each held to Options.max_file and opened through a link or not as git does; every other part of sweep reads the bytes it hands back"
+    },
+    {
+      "file": "src/system.zig",
+      "rules": [
+        "P007"
+      ],
+      "reason": "what a walk asks the system itself because std.Io has no call for it: the file system a directory is on (statx, fstat, NtQueryInformationFile, NtQueryVolumeInformationFile) and Windows' hidden attribute (NtQueryAttributesFile), each one query by an open handle"
     }
   ],
   "disallowed": [

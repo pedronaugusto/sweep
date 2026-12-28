@@ -270,9 +270,13 @@ exposes `count()` for sizing `[]?Pattern.Capture`; a short output returns
 Walking accepts `/` separators. The supplied directory, matcher and Set cache
 stay borrowed. By default hidden entries are eligible when the dialect permits,
 and directory symlinks are not followed. `follow_symlinks` checks ancestor cycles,
-`hidden = false` excludes hidden entries, `files_only` excludes directories, and
+`hidden = false` excludes hidden entries (and with `hidden_attribute` what Windows
+marks so), `files_only` excludes directories, and
 `order = .lexical` materializes and sorts matches globally. The default order is
-filesystem traversal order. Paths are relative to the supplied directory. Set
+filesystem traversal order; `order = .by_name` sorts each directory's names as the walk goes,
+and `.{ .siblings = f }` by a function of yours. `contents_first` returns a
+directory after everything in it. `depth` bounds how deep, `same_file_system` stays on one
+file system. Paths are relative to the supplied directory. Set
 expansion returns the union of matches. A component written `.` or `..` is
 stepped through wherever a pattern or a set's entry has it, as a shell's glob
 does: `src/./*.c` finds `src/./a.c`, and `*/../lib/*.c` finds `src/../lib/b.c`.
@@ -281,6 +285,33 @@ hides neither, and an ignore stack is asked about the path they lead to. A group
 that repeats steps through at most as many as the pattern writes dots.
 `Options.ignore` narrows a walk by ignore
 files stacked as git stacks them (`sweep.ignore`).
+
+
+An entry says what the file system calls it (`file_kind`), whether its name is a
+link, and its depth. A `guide` decides on the way: which directories are entered, and
+whether a path that could not be read ends the call or is passed over:
+
+```zig
+const Visit = struct {
+    failures: usize = 0,
+
+    fn enter(_: *@This(), directory: sweep.Walk.Entry) bool {
+        return !std.mem.eql(u8, directory.name(), "node_modules");
+    }
+    fn failed(v: *@This(), failure: sweep.Walk.Failure) sweep.Walk.OnFailure {
+        std.log.warn("{s}: {t}", .{ failure.path, failure.err });
+        v.failures += 1;
+        return .skip;
+    }
+};
+var visit: Visit = .{};
+var walk = try sweep.Walk.open(gpa, io, dir, .everything, .{
+    .guide = .of(Visit, &visit, .{ .enter = Visit.enter, .failed = Visit.failed }),
+});
+```
+
+Without one every directory is entered and each failure is returned by the call it
+happened in; the next call goes on past it.
 
 ## Scope
 - Ignore files are read and stacked as git does (`sweep.ignore`: `Stack`,

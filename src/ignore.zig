@@ -129,6 +129,9 @@ pub const Stack = struct {
     /// Private: whether the levels being added are a walk's, which asks
     /// `match` alone while they stand.
     walked: bool = false,
+    /// Private: where the directory a walk or a `Checker` is given lies below
+    /// the one the stack's paths are relative to; empty where they are one. Owned.
+    tree: []u8 = &.{},
     /// Private: files read as absent under `Unreadable.skip`.
     skips: std.ArrayList(Skipped) = .empty,
 
@@ -193,6 +196,7 @@ pub const Stack = struct {
         s.bases.deinit(s.gpa);
         for (s.skips.items) |entry| s.gpa.free(entry.source);
         s.skips.deinit(s.gpa);
+        s.gpa.free(s.tree);
         s.* = undefined;
     }
 
@@ -273,6 +277,20 @@ pub const Stack = struct {
             defer s.gpa.free(source);
             try s.addFile(io, dir, name, .{ .group = .directory, .base = base, .source = source }, .refuse);
         }
+    }
+
+    /// Private: `addDirectory` for a walk, which asks each path by itself and
+    /// drops the levels as it leaves.
+    pub fn addWalked(s: *Stack, io: Io, dir: Io.Dir, base: []const u8) FileError!void {
+        s.walked = true;
+        defer s.walked = false;
+        return s.addDirectory(io, dir, base);
+    }
+
+    /// Private: whether `tree` lies in an excluded directory, so that nothing
+    /// in it is anything but excluded.
+    pub fn excludesTree(s: *Stack) bool {
+        return s.tree.len > 0 and s.matchPath(s.tree, .dir).excluded;
     }
 
     fn unreadable(s: *Stack, source: []const u8, err: FileError) FileError!void {
@@ -512,8 +530,10 @@ pub const Checker = struct {
     stack: Stack,
     /// The tree the paths are relative to: the caller's, which it closes.
     root: aegis.own.Unowned(Io.Dir),
-    /// Private: the directories read, `""` the root. Keys owned.
+    /// Private: the directories read, by their path in the stack. Keys owned.
     read: std.StringHashMapUnmanaged(void) = .empty,
+    /// Private: the path the stack is asked about, where it is not the caller's.
+    asked: std.ArrayList(u8) = .empty,
 
     /// A checker over `stack`, which it now owns, for the tree at `root`.
     pub fn init(stack: Stack, root: Io.Dir) Checker {
@@ -522,11 +542,8 @@ pub const Checker = struct {
 
     /// Frees the stack and what was read into it.
     pub fn deinit(c: *Checker) void {
-        var keys = c.read.keyIterator();
-        while (keys.next()) |key| c.stack.gpa.free(key.*);
-        c.read.deinit(c.stack.gpa);
-        c.stack.deinit();
-        c.* = undefined;
+        var stack = c.toStack();
+        stack.deinit();
     }
 
     /// The stack, with every level read so far, handed back to its caller:
@@ -535,6 +552,7 @@ pub const Checker = struct {
         var keys = c.read.keyIterator();
         while (keys.next()) |key| c.stack.gpa.free(key.*);
         c.read.deinit(c.stack.gpa);
+        c.asked.deinit(c.stack.gpa);
         const stack = c.stack;
         c.* = undefined;
         return stack;
@@ -543,13 +561,29 @@ pub const Checker = struct {
     /// Whether `path` is excluded, its parents considered
     /// (`Stack.matchPath`). `path` is `/`-separated and relative to `root`.
     pub fn match(c: *Checker, io: Io, path: []const u8, kind: Kind) FileError!Match {
-        try c.readAbove(io, path);
-        return c.stack.matchPath(path, kind);
+        const asked = try c.inStack(path);
+        try c.readAbove(io, asked);
+        return c.stack.matchPath(asked, kind);
     }
 
+    /// `path` as the stack knows it.
+    fn inStack(c: *Checker, path: []const u8) Allocator.Error![]const u8 {
+        const tree = c.stack.tree;
+        if (tree.len == 0) return path;
+        c.asked.clearRetainingCapacity();
+        try c.asked.ensureUnusedCapacity(c.stack.gpa, tree.len);
+        c.asked.appendSliceAssumeCapacity(tree);
+        try c.asked.append(c.stack.gpa, '/');
+        try c.asked.appendSlice(c.stack.gpa, path);
+        return c.asked.items;
+    }
+
+    /// Reads the files of `root` and of each directory above `path`, which the stack
+    /// knows by that name.
     fn readAbove(c: *Checker, io: Io, path: []const u8) FileError!void {
         const gpa = c.stack.gpa;
-        var end: usize = 0;
+        const tree = c.stack.tree.len;
+        var end = tree;
         while (true) {
             const dir = path[0..end];
             if (!c.read.contains(dir)) {
@@ -566,20 +600,24 @@ pub const Checker = struct {
                 }
                 c.read.putAssumeCapacity(key, {});
             }
-            end = std.mem.findScalarPos(u8, path, if (end == 0) 0 else end + 1, '/') orelse return;
+            // The root's name ends before its `/`; without one the path starts there.
+            const start = if (end == 0) 0 else end + 1;
+            end = std.mem.findScalarPos(u8, path, start, '/') orelse return;
             // A path that starts with `/` is below no directory of the tree.
-            if (end == 0) return;
+            if (end == @as(usize, if (tree == 0) 0 else tree + 1)) return;
         }
     }
 
-    /// Reads the files of `dir`, whose parents are directories of the tree.
-    /// False where it is none itself.
+    /// Reads the files of `dir`, a path of the stack, whose parents are
+    /// directories of the tree. False where it is none itself.
     fn readDirectory(c: *Checker, io: Io, dir: []const u8) FileError!bool {
-        if (dir.len == 0) {
-            try c.stack.addDirectory(io, c.root.get(), "");
+        const tree = c.stack.tree.len;
+        if (dir.len == tree) {
+            try c.stack.addDirectory(io, c.root.get(), dir);
             return true;
         }
-        const found = input.directory(io, c.root.get(), dir) catch |err| {
+        const path = if (tree == 0) dir else dir[tree + 1 ..];
+        const found = input.directory(io, c.root.get(), path) catch |err| {
             try c.stack.unreadable(dir, err);
             return true;
         };

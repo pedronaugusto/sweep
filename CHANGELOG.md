@@ -6,6 +6,27 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Breaking
+
+- `Walk.Entry` (`walk.Walk.Entry`) has the fields `file_kind`, `link` and `depth`, none with a default: code that builds an entry gives them; code that reads one is unchanged.
+- `Walk.Options.order` (`walk.Walk.Options.order`) is a `Walk.Order` (`walk.Walk.Order`), a tagged union: `.filesystem` and `.lexical` are written as before, a `switch` over it has a third case, `.siblings`.
+- The fields of `Walk` (`walk.Walk`) and of its result `Paths` (`walk.Paths`) are private and most of them moved: `Walk.gpa`, `path`, `asked`, `root`, `matcher`, `reader` and `options` are in `Walk.judge`. `Paths.add` and `Paths.sort` are for the walk alone.
+
+### Added
+
+- `Walk.Options.depth`: the least and the greatest depth returned. A directory at the greatest is not opened.
+- `Walk.Options.guide`, a `Walk.Guide`: the caller decides which directories are entered (`enter`), and is told the path, the error and the action of every failure (`failed`, a `Walk.Failure`) and answers whether the call ends with it or the walk goes on (`Walk.OnFailure`). `expand` takes it too.
+- `Walk.Entry.file_kind`, what the file system says an entry is, `Walk.Entry.link`, whether its name is a link, `Walk.Entry.depth`, and `Walk.Entry.name`.
+- `Walk.Order.siblings` and `Walk.Order.by_name`: each directory's names sorted, by a function of the caller's or by their bytes, while the walk goes, with no more held than the directories it stands in.
+- `Walk.Options.contents_first`: a directory is returned after everything below it, its handle closed.
+- `Walk.Options.same_file_system`: no directory on another file system than the first is entered.
+- `Walk.Options.hidden_attribute`: with `hidden = false`, what Windows marks hidden is left out too.
+
+### Changed
+
+- A directory that matches and cannot be opened is returned by the call after the one that fails, where it was lost.
+- A directory that cannot be read to its end is left after the error, where every further call returned the same error. In a sorted order the names read before it are still walked.
+
 ### Fixed
 
 - A walk with `follow_symlinks` passes over a link whose target is a name longer than the file system's names may be, as over any that leads nowhere. It ended with an error.
