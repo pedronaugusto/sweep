@@ -33,6 +33,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - A walk with `follow_symlinks` passes over a link whose target is a name longer than the file system's names may be, as over any that leads nowhere. It ended with an error.
+- On FreeBSD and NetBSD a cancel that lands while a walk or an ignore stack looks at a link it was refused is returned as `error.Canceled`. The refusal was returned and the cancel lost.
 
 ## [0.5.0] - 2026-12-25
 

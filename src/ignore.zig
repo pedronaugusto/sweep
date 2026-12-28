@@ -754,6 +754,7 @@ pub const Checker = struct {
 };
 
 test {
+    _ = input;
     _ = @import("gitconfig.zig");
     _ = @import("testing/ignore_test.zig");
     _ = @import("testing/repository_test.zig");

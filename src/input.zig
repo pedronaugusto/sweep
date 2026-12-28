@@ -29,14 +29,20 @@ pub const ReadError = aegis.own.ReadFileError || aegis.own.ReadOpenedError || Io
 /// FreeBSD refuses with EMLINK and NetBSD with EFTYPE, which std leaves
 /// `error.Unexpected`: there the name is looked at, unfollowed, and only a
 /// link turns the error. Every other error, and either errno anywhere
-/// else, keeps its meaning.
+/// else, keeps its meaning. A cancel that lands on that look is told as one:
+/// a task is told of it once, and one that goes on would never end.
 pub fn noFollow(io: Io, dir: Io.Dir, path: []const u8, follow: bool, err: anytype) @TypeOf(err) {
     switch (builtin.target.os.tag) {
         .freebsd, .netbsd => {},
         else => return err,
     }
     if (follow or err != error.Unexpected) return err;
-    const stat = dir.statFile(io, path, .{ .follow_symlinks = false }) catch return err;
+    return ofLink(dir.statFile(io, path, .{ .follow_symlinks = false }), err);
+}
+
+/// `err`, an open's, by what a look at the name it was asked for said.
+fn ofLink(looked: Io.Dir.StatFileError!Io.File.Stat, err: anytype) @TypeOf(err) {
+    const stat = looked catch |failed| return if (failed == error.Canceled) error.Canceled else err;
     return if (stat.kind == .sym_link) error.SymLinkLoop else err;
 }
 
@@ -74,7 +80,10 @@ pub fn file(io: Io, dir: Io.Dir, path: []const u8, gpa: std.mem.Allocator, max: 
             // looked at before it.
             const opened = dir.openFile(io, path, .{ .follow_symlinks = false }) catch |err| switch (err) {
                 error.FileNotFound, error.NotDir => return null,
-                else => |e| return if (noFollow(io, dir, path, false, e) == error.SymLinkLoop) error.LinkRefused else e,
+                else => |e| return switch (noFollow(io, dir, path, false, e)) {
+                    error.SymLinkLoop => error.LinkRefused,
+                    else => |failure| failure,
+                },
             };
             defer opened.close(io);
             if (try isLink(io, opened)) return error.LinkRefused;
@@ -86,4 +95,11 @@ pub fn file(io: Io, dir: Io.Dir, path: []const u8, gpa: std.mem.Allocator, max: 
         error.StreamTooLong => error.FileTooLarge,
         else => |e| e,
     };
+}
+
+test ofLink {
+    const Open = Io.Dir.OpenError;
+    const refused: Open = error.Unexpected;
+    try std.testing.expectEqual(@as(Open, error.Canceled), ofLink(error.Canceled, refused));
+    try std.testing.expectEqual(@as(Open, error.Unexpected), ofLink(error.FileNotFound, refused));
 }
