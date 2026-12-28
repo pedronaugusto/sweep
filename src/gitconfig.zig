@@ -79,10 +79,10 @@ pub const Reader = struct {
     fn readAt(r: *Reader, path: []const u8, unreadable: Unreadable, depth: usize) Error!void {
         if (depth > max_depth or r.files == max_files) return error.InvalidGitConfig;
         r.files += 1;
-        const text = input.file(r.io, r.dir.get(), path, r.gpa, r.max, .follow) catch |err| switch (err) {
+        const text = (input.file(r.io, r.dir.get(), path, r.gpa, r.max, .follow) catch |err| switch (err) {
             error.AccessDenied, error.PermissionDenied => return if (unreadable == .pass) {} else err,
             else => return err,
-        } orelse return;
+        }) orelse return;
         defer r.gpa.free(text);
         var parser: Parser = .init(text);
         defer parser.value.deinit(r.gpa);

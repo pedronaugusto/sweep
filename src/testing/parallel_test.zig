@@ -245,7 +245,7 @@ test "a walk left at any point ends its tasks and closes what they hold" {
     defer tmp.cleanup();
     try tree(io, tmp.dir);
     for ([_]usize{ 0, 1, 7, 100 }) |taken| for (ways) |way| {
-        const fault = try shakedown.FaultIo.init(gpa, io, .{});
+        const fault = try shakedown.FaultIo.init(gpa, io, .{ .trace = .all });
         defer fault.deinit();
         var stack: ignore.Stack = .init(gpa, .{});
         defer stack.deinit();

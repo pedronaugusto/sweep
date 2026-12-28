@@ -367,7 +367,7 @@ fn start(p: *Parallel, io: Io, entered: *Judge.Entered, options: Options) option
     p.shared = shared;
     var started: usize = 0;
     for (tasks) |*task| {
-        // As many as the caller's Io has is enough.
+        // glint-ignore: Z026 -- as many as the caller's Io has is enough
         shared.group.concurrent(io, Task.run, .{ task, io }) catch |err| switch (err) {
             error.ConcurrencyUnavailable => break,
         };
