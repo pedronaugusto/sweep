@@ -1,5 +1,5 @@
-//! sweep's input seam: the ignore files it reads from a tree, each held to
-//! a size and opened through a link or not as the caller asks. Everything
+//! sweep's input seam: the ignore files it reads from a tree, and the files
+//! that say where a repository's are, each held to a size and opened through a link or not as the caller asks. Everything
 //! else in sweep reads the bytes these hand it.
 const builtin = @import("builtin");
 const std = @import("std");
