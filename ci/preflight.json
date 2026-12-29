@@ -36,6 +36,21 @@
       "imports": [
         "sweep"
       ]
+    },
+    "zig build docs -- guide": {
+      "source": "examples/usage.zig",
+      "region": "guide",
+      "imports": []
+    },
+    "zig build docs -- repository": {
+      "source": "examples/usage.zig",
+      "region": "repository",
+      "imports": []
+    },
+    "zig build docs -- parallel": {
+      "source": "examples/usage.zig",
+      "region": "parallel",
+      "imports": []
     }
   },
   "checks": ["check-freestanding"]

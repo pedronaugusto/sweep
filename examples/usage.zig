@@ -15,6 +15,22 @@ pub fn main(init: std.process.Init) !void {
     try compiled(gpa);
     try ignore(gpa);
     try walking(gpa, init.io);
+    try options(gpa, init.io, init.environ_map.get("HOME"));
+}
+
+/// The walk's other options, over a tree made for them.
+fn options(gpa: std.mem.Allocator, io: std.Io, home: ?[]const u8) !void {
+    const cwd = std.Io.Dir.cwd();
+    try cwd.deleteTree(io, "sweep-usage");
+    // A directory left behind is named, not fatal: the example has run.
+    defer cwd.deleteTree(io, "sweep-usage") catch |err| std.log.warn("sweep-usage left behind: {t}", .{err});
+    const dir = try cwd.createDirPathOpen(io, "sweep-usage", .{ .open_options = .{ .iterate = true } });
+    defer dir.close(io);
+    try dir.createDirPath(io, "node_modules/left");
+    try dir.writeFile(io, .{ .sub_path = "main.zig", .data = "" });
+    try guided(gpa, io, dir);
+    try repository(gpa, io, dir, home);
+    try parallel(gpa, io, dir);
 }
 
 fn compiled(gpa: std.mem.Allocator) !void {
@@ -81,4 +97,54 @@ fn walking(gpa: std.mem.Allocator, io: std.Io) !void {
         std.mem.doNotOptimizeAway(entry.path);
     }
     // --- README:walk ---
+}
+
+fn guided(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir) !void {
+    // --- README:guide ---
+    const Visit = struct {
+        failures: usize = 0,
+
+        fn enter(_: *@This(), directory: sweep.Walk.Entry) bool {
+            return !std.mem.eql(u8, directory.name(), "node_modules");
+        }
+        fn failed(v: *@This(), failure: sweep.Walk.Failure) sweep.Walk.OnFailure {
+            std.log.warn("{s}: {t}", .{ failure.path, failure.err });
+            v.failures += 1;
+            return .skip;
+        }
+    };
+    var visit: Visit = .{};
+    var walk = try sweep.Walk.open(gpa, io, dir, .everything, .{
+        .guide = .of(Visit, &visit, .{ .enter = Visit.enter, .failed = Visit.failed }),
+    });
+    defer walk.deinit(io);
+    // --- README:guide ---
+    while (try walk.next(io)) |entry| std.debug.assert(!std.mem.eql(u8, entry.name(), "left"));
+    std.debug.assert(visit.failures == 0);
+}
+
+fn repository(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, home: ?[]const u8) !void {
+    // --- README:repository ---
+    var rules = try sweep.ignore.Stack.initRepository(gpa, io, dir, .{ .home = home }, .{});
+    defer if (rules) |*stack| stack.deinit();
+    var walk = try sweep.Walk.open(gpa, io, dir, .everything, .{
+        .ignore = if (rules) |*stack| stack else null,
+    });
+    defer walk.deinit(io);
+    // --- README:repository ---
+    _ = try walk.next(io);
+}
+
+fn parallel(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir) !void {
+    // --- README:parallel ---
+    var walk = try sweep.ParallelWalk.open(gpa, io, dir, .everything, .{
+        .walk = .{ .files_only = true },
+        .tasks = 4,
+    });
+    defer walk.deinit(io);
+    while (try walk.next(io)) |entry| {
+        // A directory comes before what is below it; nothing else is ordered.
+        std.debug.assert(std.mem.eql(u8, entry.path, "main.zig"));
+    }
+    // --- README:parallel ---
 }

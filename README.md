@@ -292,6 +292,7 @@ An entry says what the file system calls it (`file_kind`), whether its name is a
 link, and its depth. A `guide` decides on the way: which directories are entered, and
 whether a path that could not be read ends the call or is passed over:
 
+<!-- BEGIN GENERATED zig build docs -- guide -->
 ```zig
 const Visit = struct {
     failures: usize = 0,
@@ -309,7 +310,9 @@ var visit: Visit = .{};
 var walk = try sweep.Walk.open(gpa, io, dir, .everything, .{
     .guide = .of(Visit, &visit, .{ .enter = Visit.enter, .failed = Visit.failed }),
 });
+defer walk.deinit(io);
 ```
+<!-- END GENERATED -->
 
 Without a guide every directory is entered and each failure is returned by the call it
 happened in; the next call goes on past it.
@@ -318,17 +321,21 @@ happened in; the next call goes on past it.
 rules as git does: `core.excludesFile`, `info/exclude`, then the `.gitignore` files from the top of
 the work tree down. sweep reads no environment, so the home directory is handed in:
 
+<!-- BEGIN GENERATED zig build docs -- repository -->
 ```zig
 var rules = try sweep.ignore.Stack.initRepository(gpa, io, dir, .{ .home = home }, .{});
 defer if (rules) |*stack| stack.deinit();
 var walk = try sweep.Walk.open(gpa, io, dir, .everything, .{
     .ignore = if (rules) |*stack| stack else null,
 });
+defer walk.deinit(io);
 ```
+<!-- END GENERATED -->
 
 `ParallelWalk` reads directories on several tasks of the caller's `std.Io` and hands
 the same entries to one:
 
+<!-- BEGIN GENERATED zig build docs -- parallel -->
 ```zig
 var walk = try sweep.ParallelWalk.open(gpa, io, dir, .everything, .{
     .walk = .{ .files_only = true },
@@ -337,8 +344,10 @@ var walk = try sweep.ParallelWalk.open(gpa, io, dir, .everything, .{
 defer walk.deinit(io);
 while (try walk.next(io)) |entry| {
     // A directory comes before what is below it; nothing else is ordered.
+    std.debug.assert(std.mem.eql(u8, entry.path, "main.zig"));
 }
 ```
+<!-- END GENERATED -->
 
 The allocator is used from every task, and so are a guide and a function that orders
 siblings. The directories kept open and the bytes waiting are bounded by the options. `deinit`
