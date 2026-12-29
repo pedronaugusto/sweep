@@ -365,14 +365,12 @@ fn start(p: *Parallel, io: Io, entered: *Judge.Entered, options: Options) option
     root.place = entered.place;
     root.dir = entered.dir.move();
     p.shared = shared;
-    var started: usize = 0;
-    for (tasks) |*task| {
-        // glint-ignore: Z026 -- as many as the caller's Io has is enough
+    const started = for (tasks, 0..) |*task, i| {
         shared.group.concurrent(io, Task.run, .{ task, io }) catch |err| switch (err) {
-            error.ConcurrencyUnavailable => break,
+            // As many as the caller's `Io` has is enough.
+            error.ConcurrencyUnavailable => break i,
         };
-        started += 1;
-    }
+    } else tasks.len;
     if (started > 0) {
         shared.mark = entered.mark;
         return;
