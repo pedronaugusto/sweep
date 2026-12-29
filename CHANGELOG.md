@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `ignore.Checker.forget`: lets go of what was read of a directory and of every one below it, so that the next question there reads their ignore files again. For a caller that knows a directory was moved, removed or replaced.
+
 ## [0.6.0] - 2026-12-29
 
 ### Breaking

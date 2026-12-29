@@ -206,7 +206,9 @@ outside a walk (a watcher, a checkout): it reads each directory's files the
 first time a path below it is asked about, shallowest first, never inside an
 excluded directory nor through a link, and counts a directory read only once
 its files were read or found absent, so a question that failed, or came before
-the directory did, asks again.
+the directory did, asks again. `forget` lets go of a directory that changed and
+of all below it, whose levels would otherwise have come before its own when it is
+read again; the levels the stack came with stay.
 
 - One `Set` per level, not one for the stack: a walk pushes and pops levels,
   and a single set would be rebuilt at every directory.

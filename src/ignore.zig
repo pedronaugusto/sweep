@@ -535,6 +535,43 @@ pub const Stack = struct {
         return before;
     }
 
+    /// Drops each level read from an ignore file of `dir` or below it, and
+    /// what was skipped there. The first `levels` and `skips` stay, being the
+    /// caller's, and so does a level of another group. Every `Mark` is void.
+    fn drop(s: *Stack, dir: []const u8, levels: usize, skips: usize) void {
+        // The keys are borrowed from the levels.
+        s.bases.clearRetainingCapacity();
+        s.root = null;
+        var kept: usize = 0;
+        for (s.levels.items, 0..) |*level, i| {
+            if (i >= levels and level.group == .directory and atOrBelow(dir, level.base)) {
+                level.deinit(s.gpa);
+                continue;
+            }
+            if (kept != i) s.levels.items[kept] = level.*;
+            const held = &s.levels.items[kept];
+            held.before = s.link(held.base, kept);
+            kept += 1;
+        }
+        s.levels.shrinkRetainingCapacity(kept);
+        s.dropSkips(dir, skips);
+    }
+
+    /// Lets go of what was skipped at `dir` or below it, but for the first
+    /// `given`.
+    fn dropSkips(s: *Stack, dir: []const u8, given: usize) void {
+        var kept = given;
+        for (s.skips.items[given..]) |entry| {
+            if (atOrBelow(dir, entry.source)) {
+                s.gpa.free(entry.source);
+                continue;
+            }
+            s.skips.items[kept] = entry;
+            kept += 1;
+        }
+        s.skips.shrinkRetainingCapacity(kept);
+    }
+
     /// Whether the last name of `path` is the repository's own, which `dir.c`
     /// passes over before it asks any rule.
     fn isGit(s: *const Stack, path: []const u8) bool {
@@ -630,6 +667,10 @@ fn below(base: []const u8, path: []const u8) ?[]const u8 {
     return path[base.len + 1 ..];
 }
 
+fn atOrBelow(dir: []const u8, path: []const u8) bool {
+    return std.mem.eql(u8, dir, path) or below(dir, path) != null;
+}
+
 /// Whether `path` starts by leaving the directory it is relative to.
 fn leaves(path: []const u8) bool {
     return std.mem.startsWith(u8, path, "..") and (path.len == 2 or path[2] == '/');
@@ -648,7 +689,7 @@ fn joined(gpa: Allocator, base: []const u8, name: []const u8) Allocator.Error![]
 /// reads none, and neither is anything reached through a link, which the
 /// tree holds as an entry. A directory counts as read only once its files
 /// were read or found absent, so a question that failed, or was asked before
-/// the directory was there, asks again.
+/// the directory was there, asks again. What was read stands until `forget`.
 pub const Checker = struct {
     /// The levels: the caller's first (the `file` group, any command line),
     /// then each directory's as it is read. Owned.
@@ -657,12 +698,19 @@ pub const Checker = struct {
     root: aegis.own.Unowned(Io.Dir),
     /// Private: the directories read, by their path in the stack. Keys owned.
     read: std.StringHashMapUnmanaged(void) = .empty,
+    /// Private: how many directories were read directly below each that has
+    /// any. Keys borrowed from `read`.
+    under: std.StringHashMapUnmanaged(u32) = .empty,
+    /// Private: how many of the stack's levels came with it.
+    given_levels: usize = 0,
+    /// Private: how many files the stack had skipped when it came.
+    given_skips: usize = 0,
     /// Private: the path the stack is asked about, where it is not the caller's.
     asked: std.ArrayList(u8) = .empty,
 
     /// A checker over `stack`, which it now owns, for the tree at `root`.
     pub fn init(stack: Stack, root: Io.Dir) Checker {
-        return .{ .stack = stack, .root = .of(root) };
+        return .{ .stack = stack, .root = .of(root), .given_levels = stack.levels.items.len, .given_skips = stack.skips.items.len };
     }
 
     /// Frees the stack and what was read into it.
@@ -674,6 +722,7 @@ pub const Checker = struct {
     /// The stack, with every level read so far, handed back to its caller:
     /// the checker is finished, and needs no `deinit`.
     pub fn toStack(c: *Checker) Stack {
+        c.under.deinit(c.stack.gpa);
         var keys = c.read.keyIterator();
         while (keys.next()) |key| c.stack.gpa.free(key.*);
         c.read.deinit(c.stack.gpa);
@@ -689,6 +738,66 @@ pub const Checker = struct {
         const asked = try c.inStack(path);
         try c.readAbove(io, asked);
         return c.stack.matchPath(asked, kind);
+    }
+
+    /// Lets go of what was read of the directory `path` and of every one below
+    /// it, so that the next question about a path there reads their files
+    /// again: for a caller that knows a directory was moved, removed or put in
+    /// the place of another, or an ignore file in it changed. `path` is
+    /// `/`-separated and relative to `root`, without a trailing slash; empty is
+    /// the tree itself. The levels the stack came with stay. Nothing is read
+    /// here, and every `Mark` of the stack is void after it.
+    ///
+    /// Costs a look-up where nothing was read of `path`. Where something was,
+    /// it goes over the directories read if one is below `path`, and over the
+    /// stack's levels if one of them is from there.
+    pub fn forget(c: *Checker, path: []const u8) void {
+        const gpa = c.stack.gpa;
+        const dir = c.known(path) orelse return;
+        const gone = c.read.fetchRemove(dir) orelse return;
+        defer gpa.free(gone.key);
+        if (c.parent(dir)) |above| {
+            const count = c.under.getPtr(above).?;
+            count.* -= 1;
+            // One that stands here has something read below it.
+            if (count.* == 0) _ = c.under.remove(above);
+        }
+        const deeper = c.under.remove(dir);
+        if (deeper) {
+            var keys = c.read.keyIterator();
+            while (keys.next()) |held| {
+                const key = held.*;
+                if (below(dir, key) == null) continue;
+                _ = c.under.remove(key);
+                c.read.removeByPtr(held);
+                gpa.free(key);
+            }
+        }
+        const levels = if (dir.len == 0) c.stack.root != null else c.stack.bases.contains(dir);
+        if (deeper or levels) {
+            c.stack.drop(dir, c.given_levels, c.given_skips);
+        } else c.stack.dropSkips(dir, c.given_skips);
+    }
+
+    /// The directory `path` as the stack knows it, or null where its name is
+    /// longer than any the stack was asked about: nothing was read there.
+    fn known(c: *Checker, path: []const u8) ?[]const u8 {
+        const tree = c.stack.tree;
+        if (tree.len == 0) return path;
+        if (path.len == 0) return tree;
+        // A directory is read for a path below it, whose name stood here.
+        if (path.len >= c.asked.capacity -| tree.len) return null;
+        c.asked.clearRetainingCapacity();
+        c.asked.appendSliceAssumeCapacity(tree);
+        c.asked.appendAssumeCapacity('/');
+        c.asked.appendSliceAssumeCapacity(path);
+        return c.asked.items;
+    }
+
+    /// The directory `dir` is in, or null for the tree itself.
+    fn parent(c: *const Checker, dir: []const u8) ?[]const u8 {
+        if (dir.len == c.stack.tree.len) return null;
+        return dir[0 .. std.mem.findScalarLast(u8, dir, '/') orelse 0];
     }
 
     /// `path` as the stack knows it.
@@ -716,6 +825,7 @@ pub const Checker = struct {
                 // it is excluded by it.
                 if (dir.len > 0 and c.stack.matchPath(dir, .dir).excluded) return;
                 try c.read.ensureUnusedCapacity(gpa, 1);
+                try c.under.ensureUnusedCapacity(gpa, 1);
                 const key = try gpa.dupe(u8, dir);
                 errdefer gpa.free(key);
                 if (!try c.readDirectory(io, key)) {
@@ -724,6 +834,10 @@ pub const Checker = struct {
                     return;
                 }
                 c.read.putAssumeCapacity(key, {});
+                if (c.parent(key)) |above| {
+                    const count = c.under.getOrPutAssumeCapacity(c.read.getKey(above).?);
+                    count.value_ptr.* = if (count.found_existing) count.value_ptr.* + 1 else 1;
+                }
             }
             // The root's name ends before its `/`; without one the path starts there.
             const start = if (end == 0) 0 else end + 1;

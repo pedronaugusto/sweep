@@ -641,6 +641,107 @@ test "a checker hands its stack back with every level it read, the caller's firs
     try std.testing.expect(back.matchPath("a/x.log", .file).excluded);
 }
 
+test "a checker reads again what it was told to forget, there and below, and keeps the rest" {
+    const io = std.testing.io;
+    for ([_]bool{ false, true }) |inside| {
+        var tmp = std.testing.tmpDir(.{});
+        defer tmp.cleanup();
+        // The same tree, alone or below the directory a stack's paths start at.
+        try write(io, tmp.dir, "tree/.gitignore", "*.root\n");
+        try write(io, tmp.dir, "tree/a/.gitignore", "*.old\n");
+        try write(io, tmp.dir, "tree/a/b/.gitignore", "*.deep\n");
+        try write(io, tmp.dir, "tree/ab/.gitignore", "*.beside\n");
+        const root = try tmp.dir.openDir(io, "tree", .{});
+        defer root.close(io);
+        var stack: ignore.Stack = .init(gpa, .{});
+        if (inside) stack.tree = try gpa.dupe(u8, "tree");
+        stack.addText("*.given\n", .{ .group = .directory, .base = if (inside) "tree/a" else "a", .source = "given" }) catch |err| {
+            stack.deinit();
+            return err;
+        };
+        var c: ignore.Checker = .init(stack, root);
+        defer c.deinit();
+        // Before anything was read there is nothing to forget.
+        c.forget("a");
+        for ([_][]const u8{ "x.root", "a/x.old", "a/b/x.deep", "ab/x.beside", "a/x.given" }) |path| {
+            errdefer std.debug.print("{s}\n", .{path});
+            try std.testing.expect((try c.match(io, path, .file)).excluded);
+        }
+        try expect.equal(5, c.stack.levels.items.len);
+
+        // Another directory at the name, whose rules are its own.
+        try tmp.dir.rename("tree/a", tmp.dir, "gone", io);
+        try write(io, tmp.dir, "tree/a/.gitignore", "*.new\n");
+        try tmp.dir.createDirPath(io, "tree/a/b");
+        c.forget("a");
+        try expect.equal(3, c.stack.levels.items.len);
+        for ([_]struct { []const u8, bool }{
+            .{ "a/x.new", true },   .{ "a/x.old", false },      .{ "a/b/x.deep", false },
+            .{ "a/b/x.new", true }, .{ "ab/x.beside", true },   .{ "x.root", true },
+            .{ "a/x.given", true }, .{ "a/b/x.beside", false },
+        }) |case| {
+            errdefer std.debug.print("{s}\n", .{case[0]});
+            try expect.equal(case[1], (try c.match(io, case[0], .file)).excluded);
+        }
+
+        // One without a file of its own, one never read, and one whose name is
+        // longer than any asked about.
+        try write(io, tmp.dir, "tree/a/b/.gitignore", "*.late\n");
+        try std.testing.expect(!(try c.match(io, "a/b/x.late", .file)).excluded);
+        c.forget("never/read");
+        c.forget(&@as([300]u8, @splat('n')));
+        c.forget("a/b");
+        try std.testing.expect((try c.match(io, "a/b/x.late", .file)).excluded);
+
+        // The whole tree: the caller's level alone is left.
+        c.forget("");
+        try expect.equal(1, c.stack.levels.items.len);
+        try expect.equal(0, c.read.count());
+        try expect.equal(0, c.under.count());
+        try std.testing.expect((try c.match(io, "a/b/x.late", .file)).excluded);
+        try std.testing.expect((try c.match(io, "a/x.given", .file)).excluded);
+    }
+}
+
+test "a checker forgets what it skipped with the directory it was skipped in" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // A directory where each file is.
+    try tmp.dir.createDirPath(io, "a/.gitignore");
+    try tmp.dir.createDirPath(io, "b/.gitignore");
+    var c: ignore.Checker = .init(.init(gpa, .{ .unreadable = .skip }), tmp.dir);
+    defer c.deinit();
+    for ([_][]const u8{ "a/x", "b/x" }) |path| try std.testing.expect(!(try c.match(io, path, .file)).excluded);
+    try expect.equal(2, c.stack.skipped().len);
+    c.forget("a");
+    try expect.equal(1, c.stack.skipped().len);
+    try std.testing.expectEqualStrings("b/.gitignore", c.stack.skipped()[0].source);
+}
+
+test "a checker that runs out of memory while it reads can forget and be asked again" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try write(io, tmp.dir, "a/b/.gitignore", "*.log\n");
+    var fail_index: usize = 0;
+    while (true) : (fail_index += 1) {
+        var failing: std.testing.FailingAllocator = .init(gpa, .{ .fail_index = fail_index });
+        var c: ignore.Checker = .init(.init(failing.allocator(), .{}), tmp.dir);
+        defer c.deinit();
+        const answered = if (c.match(io, "a/b/x.log", .file)) |_| true else |err| failed: {
+            try expect.equal(error.OutOfMemory, err);
+            break :failed false;
+        };
+        c.forget("a/b");
+        c.forget("a");
+        try expect.equal(0, c.stack.levels.items.len);
+        failing.fail_index = std.math.maxInt(usize);
+        try std.testing.expect((try c.match(io, "a/b/x.log", .file)).excluded);
+        if (answered) break;
+    }
+}
+
 const shake = @import("shakedown");
 const gen = @import("gen.zig");
 const dowild = @import("dowild.zig");
