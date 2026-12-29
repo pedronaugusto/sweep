@@ -6,9 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-29
+
 ### Added
 
 - `ignore.Checker.forget`: lets go of what was read of a directory and of every one below it, so that the next question there reads their ignore files again. For a caller that knows a directory was moved, removed or replaced.
+
 ### Fixed
 
 - `ignore.Stack` takes a line or a given pattern of any length, as git does. What one compiled `Pattern` holds (8192 units) is no limit on a line, and a long one leaves the file's other lines as they are.
