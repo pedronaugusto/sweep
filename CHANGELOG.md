@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-29
+
 ### Breaking
 
 - `Walk.Entry` (`walk.Walk.Entry`) has the fields `file_kind`, `link` and `depth`, none with a default: code that builds an entry gives them; code that reads one is unchanged.
@@ -29,6 +31,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `ignore.Match` with `excluded` true and no `by` is a path at or below a `.git`, from a stack of `initRepository` alone.
 - A directory that matches and cannot be opened is returned by the call after the one that fails, where it was lost.
 - A directory that cannot be read to its end is left after the error, where every further call returned the same error. In a sorted order the names read before it are still walked.
+- Pins aegis 0.7.0 and xenoglyph 0.8.0.
 
 ### Fixed
 

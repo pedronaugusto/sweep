@@ -12,7 +12,7 @@ matches composed scalars in patterns and names; defaults remain exact.
 ## Install
 
 Requires Zig 0.17.1. Fetch with
-`zig fetch --save "git+https://github.com/pedronaugusto/sweep#v0.5.0"`, then obtain the `sweep`
+`zig fetch --save "git+https://github.com/pedronaugusto/sweep#v0.6.0"`, then obtain the `sweep`
 module through `b.dependency` and add it to your executable's imports. sweep depends at runtime
 on [aegis](https://github.com/pedronaugusto/aegis), the std-only safety library, and
 [xenoglyph](https://github.com/pedronaugusto/xenoglyph), whose Unicode normalization and case
