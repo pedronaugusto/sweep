@@ -13,7 +13,7 @@ const set_mod = @import("set.zig");
 const syntax = @import("syntax.zig");
 const gitignore = @import("gitignore.zig");
 const repository = @import("repository.zig");
-const Pattern = @import("pattern.zig").Pattern;
+const program = @import("program.zig");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 const Set = set_mod.Set;
@@ -70,8 +70,9 @@ pub const ReadError = input.ReadError;
 
 /// A pattern could not join a level.
 pub const AddError = Allocator.Error || error{
-    /// A line longer than a pattern may be; git would match it, so the
-    /// level is not added without it.
+    /// The lines together are more than one automaton counts, 2^28 nodes at
+    /// two a byte at most: no file within `Options.max_file`'s default is.
+    /// git would match them, so the level is not added without them.
     PatternTooLong,
 };
 
@@ -436,8 +437,9 @@ pub const Stack = struct {
         }
     };
 
-    /// A piece of a level, read: its line, the pattern no longer than a
-    /// pattern may be, which bounds every count the compiler keeps of it.
+    /// A piece of a level, read: its line, the pattern no longer than an
+    /// automaton counts nodes, which bounds every count the compiler keeps
+    /// of it.
     const Read = struct { line: gitignore.Line };
 
     /// Null for a piece that leaves no pattern.
@@ -446,7 +448,7 @@ pub const Stack = struct {
             .lines => gitignore.parseLine(raw),
             .patterns => gitignore.parsePattern(raw),
         } orelse return null;
-        if (line.pattern.len > Pattern.max_units) return error.PatternTooLong;
+        if (line.pattern.len > program.Node.max_arg) return error.PatternTooLong;
         return .{ .line = line };
     }
 

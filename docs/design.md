@@ -233,6 +233,8 @@ read again; the levels the stack came with stay.
   part of the pattern.
 - A line sweep refuses as `InvalidPattern` is left out of its level: git's
   wildmatch aborts on it, so it never matches there either.
+- A line is of any length, as git takes it: the level's `Set` holds it, and what
+  one compiled `Pattern` keeps on the stack (8192 units) is no limit here.
 - A plain stack knows no repository: a caller adds the files above its root as
   levels, or makes the stack with `initRepository`.
 

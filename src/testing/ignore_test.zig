@@ -904,6 +904,44 @@ test "every allocation a stack makes can fail, and leaves it as it was" {
     }.exercise, .{});
 }
 
+test "a line of any length is read, and the lines beside it decide as ever" {
+    const io = std.testing.io;
+    const long: [9000]u8 = @splat('x');
+    // Each is longer than one compiled pattern takes: a name, a name under a
+    // wildcard, one with a unit for every byte, one that matches any name
+    // that starts with `s`, and one git's wildmatch aborts on.
+    const any: [9000]u8 = @splat('?');
+    const stars: [9000]u8 = @splat('*');
+    for ([_]struct { line: []const u8, takes: ?[]const u8 }{
+        .{ .line = &long, .takes = &long },
+        .{ .line = "*" ++ &long, .takes = "a" ++ &long },
+        .{ .line = &any, .takes = &long },
+        .{ .line = "s" ++ &stars, .takes = "some" },
+        .{ .line = &long ++ "[", .takes = null },
+    }) |case| {
+        var tmp = std.testing.tmpDir(.{});
+        defer tmp.cleanup();
+        const text = try std.mem.concat(gpa, u8, &.{ "/secret\n", case.line, "\n*.log\n!keep.log\n" });
+        defer gpa.free(text);
+        try write(io, tmp.dir, ".gitignore", text);
+        for ([_]ignore.Unreadable{ .fail, .skip }) |unreadable| {
+            var c: ignore.Checker = .init(.init(gpa, .{ .unreadable = unreadable }), tmp.dir);
+            defer c.deinit();
+            try expectOrigin(&c, "a.log", .file, ".gitignore:3:*.log", true);
+            try expectOrigin(&c, "keep.log", .file, ".gitignore:4:!keep.log", false);
+            try std.testing.expect((try c.match(io, "secret", .file)).excluded);
+            try expectOrigin(&c, "a", .file, null, false);
+            if (case.takes) |path| try expect.equal(2, (try c.match(io, path, .file)).by.?.line);
+            try expect.equal(0, c.stack.skipped().len);
+        }
+    }
+    var given: ignore.Stack = .init(gpa, .{});
+    defer given.deinit();
+    try given.addPatterns(&.{ "secret", &long }, .{ .group = .command_line, .source = "--exclude" });
+    try std.testing.expect(given.match("secret", .file).excluded);
+    try std.testing.expect(given.match(&long, .file).excluded);
+}
+
 test "an origin's text is the line as git check-ignore -v names it: no CR, no trailing spaces it trims" {
     var s: ignore.Stack = .init(gpa, .{});
     defer s.deinit();
